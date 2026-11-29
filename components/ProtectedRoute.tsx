@@ -14,8 +14,19 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, title, allowedTiers }: ProtectedRouteProps) {
-  const { token, user } = useAuth();
+  const { token, user, authReady } = useAuth();
   const [location] = useLocation();
+
+  // Do not render protected pages until any browser-stored token has been
+  // checked against the server. This avoids trapping a device on a dashboard
+  // whose stale token makes every API request fail with HTTP 401.
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
+        <p className="text-sm text-muted-foreground">Checking your session…</p>
+      </div>
+    );
+  }
 
   if (!token) {
     return <Redirect to={`/login?redirect=${encodeURIComponent(location)}`} />;
