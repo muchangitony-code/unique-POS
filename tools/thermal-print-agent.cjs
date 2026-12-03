@@ -7,7 +7,8 @@ const path = require("node:path");
 const { execFile } = require("node:child_process");
 
 const HOST = "127.0.0.1";
-const PORT = Number(process.env.UNIQUEPOS_PRINT_PORT || 17890);\nconst AGENT_VERSION = "2.0.0";
+const PORT = Number(process.env.UNIQUEPOS_PRINT_PORT || 17890);
+const AGENT_VERSION = "2.0.1";
 const CONFIG_DIR = process.env.APPDATA ? path.join(process.env.APPDATA, "UniquePOS") : path.join(os.homedir(), ".uniquepos");
 const CONFIG_FILE = path.join(CONFIG_DIR, "thermal-printer.json");
 
@@ -76,18 +77,6 @@ async function listWindowsPrinters() {
 $ErrorActionPreference = 'Stop'
 $defaultName = (Get-CimInstance Win32_Printer | Where-Object { $_.Default -eq $true } | Select-Object -First 1 -ExpandProperty Name)
 $queues = @(Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus,Shared,ShareName)
-foreach ($queue in $queues) {
-  [pscustomobject]@{
-    Name = [string]$queue.Name
-    DriverName = [string]$queue.DriverName
-    PortName = [string]$queue.PortName
-    PrinterStatus = [int]$queue.PrinterStatus
-    Shared = [bool]$queue.Shared
-    ShareName = [string]$queue.ShareName
-    Default = ([string]$queue.Name -ieq [string]$defaultName)
-    WorkOffline = $false
-  }
-}
 ConvertTo-Json -InputObject @($queues | ForEach-Object {
   [pscustomobject]@{
     Name = [string]$_.Name
