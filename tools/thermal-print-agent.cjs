@@ -252,9 +252,10 @@ async function printJob(job) {
     printerName = printers.find(p => p.isDefault)?.name || printers[0]?.name;
   }
   if (!printerName) throw new Error("No Windows printer found. Install the thermal printer driver first.");
-  const resolvedPrinterName = job.rawBase64
-    ? await printWindowsRaw(printerName, data)
-    : await printWindowsText(printerName, job.text || "");
+  // Send all Windows thermal receipts as RAW ESC/POS. Out-Printer uses a
+  // fixed Windows document page and can feed hundreds of millimetres of blank paper.
+  // RAW output preserves the receipt length and executes the ESC/POS cut command.
+  const resolvedPrinterName = await printWindowsRaw(printerName, data);
   const finalPrinterName = resolvedPrinterName || printerName;
   saveConfig({ ...config, target: "windows", printerName: finalPrinterName });
   return finalPrinterName;
