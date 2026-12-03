@@ -202,10 +202,10 @@ Write-Output $resolvedName
 async function printWindowsText(printerName, receiptText) {
   if (process.platform !== "win32") throw new Error("Windows printer output is only available on Windows.");
 
-  const dataFile = path.join(os.tmpdir(), \`uniquepos-receipt-text-\${process.pid}-\${Date.now()}.txt\`);
+  const dataFile = path.join(os.tmpdir(), `uniquepos-receipt-text-${process.pid}-${Date.now()}.txt`);
   fs.writeFileSync(dataFile, String(receiptText ?? ""), "utf8");
 
-  const script = \`
+  const script = `
 $ErrorActionPreference = 'Stop'
 $requestedName = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINTER_NAME')
 $dataFile = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINT_TEXT_FILE')
@@ -215,7 +215,7 @@ $receiptText = [System.IO.File]::ReadAllText($dataFile, [System.Text.Encoding]::
 if ([string]::IsNullOrWhiteSpace($receiptText)) { throw "Receipt text is empty." }
 $receiptText | Out-Printer -Name $printer.Name
 Write-Output $printer.Name
-\`;
+`;
 
   try {
     return await powershell(script, {
