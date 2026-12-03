@@ -51,11 +51,21 @@ function htmlTextToEscPos(receiptText, width = 48) {
   chunks.push(text(""), text(""), escPosCut());
   return Buffer.concat(chunks);
 }
-function powershell(script, args = []) {
+function powershell(script, env = {}) {
   return new Promise((resolve, reject) => {
-    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script, ...args], { windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error) reject(new Error(stderr || error.message)); else resolve(stdout.trim());
-    });
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+      {
+        windowsHide: true,
+        maxBuffer: 1024 * 1024,
+        env: { ...process.env, ...env }
+      },
+      (error, stdout, stderr) => {
+        if (error) reject(new Error(stderr || error.message));
+        else resolve(stdout.trim());
+      }
+    );
   });
 }
 async function listWindowsPrinters() {
@@ -68,34 +78,98 @@ async function listWindowsPrinters() {
 }
 async function printWindowsRaw(printerName, data) {
   if (process.platform !== "win32") throw new Error("Windows printer output is only available on Windows.");
-  const base64 = data.toString("base64");
+
+  const dataFile = path.join(os.tmpdir(), `uniquepos-receipt-${process.pid}-${Date.now()}.bin`);
+  fs.writeFileSync(dataFile, data);
+
   const script = `
 $ErrorActionPreference = 'Stop'
+$requestedName = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINTER_NAME')
+$dataFile = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINT_DATA_FILE')
+if (-not (Test-Path -LiteralPath $dataFile -PathType Leaf)) { throw "Receipt data file was not found." }
+
+$printers = @(Get-CimInstance Win32_Printer)
+$physicalPrinters = @($printers | Where-Object {
+  $_.Name -notmatch '(?i)Microsoft Print to PDF|Microsoft XPS|OneNote|Fax|Send to OneNote'
+})
+$printer = $null
+
+if ($requestedName) {
+  $printer = $physicalPrinters | Where-Object {
+    ([string]$_.Name).Trim() -ieq $requestedName.Trim()
+  } | Select-Object -First 1
+}
+if (-not $printer) {
+  $printer = $physicalPrinters | Where-Object { $_.Default -eq $true } | Select-Object -First 1
+}
+if (-not $printer) {
+  $printer = $physicalPrinters | Where-Object { $_.Name -match '(?i)xprinter|thermal|receipt|pos' } | Select-Object -First 1
+}
+if (-not $printer -and $physicalPrinters.Count -eq 1) { $printer = $physicalPrinters[0] }
+if (-not $printer) {
+  $available = ($physicalPrinters | ForEach-Object { [string]$_.Name }) -join '; '
+  throw "Could not resolve a physical printer queue. Available queues: $available"
+}
+
+$resolvedName = [string]$printer.Name
+$receiptBytes = [System.IO.File]::ReadAllBytes($dataFile)
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class UniquePosRawPrinter {
-  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public class DOCINFO { public string pDocName; public string pOutputFile; public string pDataType; }
-  [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool OpenPrinter(string pPrinterName, out IntPtr phPrinter, IntPtr pDefault);
-  [DllImport("winspool.drv", SetLastError=true)] public static extern bool ClosePrinter(IntPtr hPrinter);
-  [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)] public static extern int StartDocPrinter(IntPtr hPrinter, int level, [In] DOCINFO di);
-  [DllImport("winspool.drv", SetLastError=true)] public static extern bool EndDocPrinter(IntPtr hPrinter);
-  [DllImport("winspool.drv", SetLastError=true)] public static extern int StartPagePrinter(IntPtr hPrinter);
-  [DllImport("winspool.drv", SetLastError=true)] public static extern bool EndPagePrinter(IntPtr hPrinter);
-  [DllImport("winspool.drv", SetLastError=true)] public static extern bool WritePrinter(IntPtr hPrinter, byte[] pBytes, int dwCount, out int dwWritten);
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+  public class DOCINFO {
+    public string pDocName;
+    public string pOutputFile;
+    public string pDataType;
+  }
+  [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)]
+  public static extern bool OpenPrinter(string pPrinterName, out IntPtr phPrinter, IntPtr pDefault);
+  [DllImport("winspool.drv", SetLastError=true)]
+  public static extern bool ClosePrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)]
+  public static extern int StartDocPrinter(IntPtr hPrinter, int level, [In] DOCINFO di);
+  [DllImport("winspool.drv", SetLastError=true)]
+  public static extern bool EndDocPrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", SetLastError=true)]
+  public static extern int StartPagePrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", SetLastError=true)]
+  public static extern bool EndPagePrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", SetLastError=true)]
+  public static extern bool WritePrinter(IntPtr hPrinter, byte[] pBytes, int dwCount, out int dwWritten);
   public static void Send(string printer, byte[] bytes) {
-    IntPtr h; if(!OpenPrinter(printer, out h, IntPtr.Zero)) throw new Exception("OpenPrinter failed: " + Marshal.GetLastWin32Error());
+    IntPtr handle;
+    if (!OpenPrinter(printer, out handle, IntPtr.Zero))
+      throw new Exception("OpenPrinter failed for '" + printer + "': " + Marshal.GetLastWin32Error());
     try {
-      var di = new DOCINFO { pDocName = "UniquePOS Receipt", pDataType = "RAW" };
-      if(StartDocPrinter(h,1,di)==0) throw new Exception("StartDocPrinter failed: " + Marshal.GetLastWin32Error());
-      try { if(StartPagePrinter(h)==0) throw new Exception("StartPagePrinter failed: " + Marshal.GetLastWin32Error()); try { int written; if(!WritePrinter(h,bytes,bytes.Length,out written) || written != bytes.Length) throw new Exception("WritePrinter failed: " + Marshal.GetLastWin32Error()); } finally { EndPagePrinter(h); } } finally { EndDocPrinter(h); }
-    } finally { ClosePrinter(h); }
+      var doc = new DOCINFO { pDocName = "UniquePOS Receipt", pDataType = "RAW" };
+      if (StartDocPrinter(handle, 1, doc) == 0)
+        throw new Exception("StartDocPrinter failed: " + Marshal.GetLastWin32Error());
+      try {
+        if (StartPagePrinter(handle) == 0)
+          throw new Exception("StartPagePrinter failed: " + Marshal.GetLastWin32Error());
+        try {
+          int written;
+          if (!WritePrinter(handle, bytes, bytes.Length, out written) || written != bytes.Length)
+            throw new Exception("WritePrinter failed: " + Marshal.GetLastWin32Error() + "; bytes written " + written + "/" + bytes.Length);
+        } finally { EndPagePrinter(handle); }
+      } finally { EndDocPrinter(handle); }
+    } finally { ClosePrinter(handle); }
   }
 }
 '@
-[UniquePosRawPrinter]::Send($args[0], [Convert]::FromBase64String($args[1]))
+[UniquePosRawPrinter]::Send($resolvedName, $receiptBytes)
+Write-Output $resolvedName
 `;
-  await powershell(script, [printerName, base64]);
+
+  try {
+    return await powershell(script, {
+      UNIQUEPOS_PRINTER_NAME: String(printerName || ""),
+      UNIQUEPOS_PRINT_DATA_FILE: dataFile
+    });
+  } finally {
+    try { fs.unlinkSync(dataFile); } catch {}
+  }
 }
 function printNetwork(host, port, data) {
   return new Promise((resolve, reject) => {
@@ -122,9 +196,10 @@ async function printJob(job) {
     printerName = printers.find(p => p.isDefault)?.name || printers[0]?.name;
   }
   if (!printerName) throw new Error("No Windows printer found. Install the thermal printer driver first.");
-  await printWindowsRaw(printerName, data);
-  saveConfig({ ...config, target: "windows", printerName });
-  return printerName;
+  const resolvedPrinterName = await printWindowsRaw(printerName, data);
+  const finalPrinterName = resolvedPrinterName || printerName;
+  saveConfig({ ...config, target: "windows", printerName: finalPrinterName });
+  return finalPrinterName;
 }
 
 const server = http.createServer(async (req, res) => {
