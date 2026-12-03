@@ -8,7 +8,7 @@ const { execFile } = require("node:child_process");
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.UNIQUEPOS_PRINT_PORT || 17890);
-const AGENT_VERSION = "2.0.1";
+const AGENT_VERSION = "2.0.2";
 const CONFIG_DIR = process.env.APPDATA ? path.join(process.env.APPDATA, "UniquePOS") : path.join(os.homedir(), ".uniquepos");
 const CONFIG_FILE = path.join(CONFIG_DIR, "thermal-printer.json");
 
@@ -199,6 +199,34 @@ Write-Output $resolvedName
     try { fs.unlinkSync(dataFile); } catch {}
   }
 }
+async function printWindowsText(printerName, receiptText) {
+  if (process.platform !== "win32") throw new Error("Windows printer output is only available on Windows.");
+
+  const dataFile = path.join(os.tmpdir(), \`uniquepos-receipt-text-\${process.pid}-\${Date.now()}.txt\`);
+  fs.writeFileSync(dataFile, String(receiptText ?? ""), "utf8");
+
+  const script = \`
+$ErrorActionPreference = 'Stop'
+$requestedName = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINTER_NAME')
+$dataFile = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINT_TEXT_FILE')
+if (-not (Test-Path -LiteralPath $dataFile -PathType Leaf)) { throw "Receipt text file was not found." }
+$printer = Get-Printer -Name $requestedName -ErrorAction Stop
+$receiptText = [System.IO.File]::ReadAllText($dataFile, [System.Text.Encoding]::UTF8)
+if ([string]::IsNullOrWhiteSpace($receiptText)) { throw "Receipt text is empty." }
+$receiptText | Out-Printer -Name $printer.Name
+Write-Output $printer.Name
+\`;
+
+  try {
+    return await powershell(script, {
+      UNIQUEPOS_PRINTER_NAME: String(printerName || ""),
+      UNIQUEPOS_PRINT_TEXT_FILE: dataFile
+    });
+  } finally {
+    try { fs.unlinkSync(dataFile); } catch {}
+  }
+}
+
 function printNetwork(host, port, data) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ host, port: Number(port) || 9100 });
@@ -224,7 +252,9 @@ async function printJob(job) {
     printerName = printers.find(p => p.isDefault)?.name || printers[0]?.name;
   }
   if (!printerName) throw new Error("No Windows printer found. Install the thermal printer driver first.");
-  const resolvedPrinterName = await printWindowsRaw(printerName, data);
+  const resolvedPrinterName = job.rawBase64
+    ? await printWindowsRaw(printerName, data)
+    : await printWindowsText(printerName, job.text || "");
   const finalPrinterName = resolvedPrinterName || printerName;
   saveConfig({ ...config, target: "windows", printerName: finalPrinterName });
   return finalPrinterName;
