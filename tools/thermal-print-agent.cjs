@@ -78,24 +78,41 @@ async function listWindowsPrinters() {
 }
 async function printWindowsRaw(printerName, data) {
   if (process.platform !== "win32") throw new Error("Windows printer output is only available on Windows.");
+
+  const dataFile = path.join(os.tmpdir(), `uniquepos-receipt-${process.pid}-${Date.now()}.bin`);
+  fs.writeFileSync(dataFile, data);
+
   const script = `
 $ErrorActionPreference = 'Stop'
 $requestedName = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINTER_NAME')
-$rawBase64 = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINT_DATA')
+$dataFile = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINT_DATA_FILE')
+if (-not (Test-Path -LiteralPath $dataFile -PathType Leaf)) { throw "Receipt data file was not found." }
+
 $printers = @(Get-CimInstance Win32_Printer)
+$physicalPrinters = @($printers | Where-Object {
+  $_.Name -notmatch '(?i)Microsoft Print to PDF|Microsoft XPS|OneNote|Fax|Send to OneNote'
+})
 $printer = $null
+
 if ($requestedName) {
-  $printer = $printers | Where-Object { [string]$_.Name -ceq $requestedName } | Select-Object -First 1
+  $printer = $physicalPrinters | Where-Object {
+    ([string]$_.Name).Trim() -ieq $requestedName.Trim()
+  } | Select-Object -First 1
 }
 if (-not $printer) {
-  $printer = $printers | Where-Object { $_.Default -eq $true } | Select-Object -First 1
+  $printer = $physicalPrinters | Where-Object { $_.Default -eq $true } | Select-Object -First 1
 }
 if (-not $printer) {
-  $printer = $printers | Where-Object { $_.WorkOffline -ne $true } | Select-Object -First 1
+  $printer = $physicalPrinters | Where-Object { $_.Name -match '(?i)xprinter|thermal|receipt|pos' } | Select-Object -First 1
 }
-if (-not $printer) { throw "No installed Windows printer queue could be resolved." }
+if (-not $printer -and $physicalPrinters.Count -eq 1) { $printer = $physicalPrinters[0] }
+if (-not $printer) {
+  $available = ($physicalPrinters | ForEach-Object { [string]$_.Name }) -join '; '
+  throw "Could not resolve a physical printer queue. Available queues: $available"
+}
+
 $resolvedName = [string]$printer.Name
-if ([string]::IsNullOrWhiteSpace($resolvedName)) { throw "Windows returned an empty printer queue name." }
+$receiptBytes = [System.IO.File]::ReadAllBytes($dataFile)
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -141,13 +158,18 @@ public static class UniquePosRawPrinter {
   }
 }
 '@
-[UniquePosRawPrinter]::Send($resolvedName, [Convert]::FromBase64String($rawBase64))
+[UniquePosRawPrinter]::Send($resolvedName, $receiptBytes)
 Write-Output $resolvedName
 `;
-  return await powershell(script, {
-    UNIQUEPOS_PRINTER_NAME: String(printerName || ""),
-    UNIQUEPOS_PRINT_DATA: data.toString("base64")
-  });
+
+  try {
+    return await powershell(script, {
+      UNIQUEPOS_PRINTER_NAME: String(printerName || ""),
+      UNIQUEPOS_PRINT_DATA_FILE: dataFile
+    });
+  } finally {
+    try { fs.unlinkSync(dataFile); } catch {}
+  }
 }
 function printNetwork(host, port, data) {
   return new Promise((resolve, reject) => {
