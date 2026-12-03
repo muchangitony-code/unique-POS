@@ -7,7 +7,7 @@ const path = require("node:path");
 const { execFile } = require("node:child_process");
 
 const HOST = "127.0.0.1";
-const PORT = Number(process.env.UNIQUEPOS_PRINT_PORT || 17890);
+const PORT = Number(process.env.UNIQUEPOS_PRINT_PORT || 17890);\nconst AGENT_VERSION = "2.0.0";
 const CONFIG_DIR = process.env.APPDATA ? path.join(process.env.APPDATA, "UniquePOS") : path.join(os.homedir(), ".uniquepos");
 const CONFIG_FILE = path.join(CONFIG_DIR, "thermal-printer.json");
 
@@ -70,11 +70,49 @@ function powershell(script, env = {}) {
 }
 async function listWindowsPrinters() {
   if (process.platform !== "win32") return [];
-  const raw = await powershell(`Get-CimInstance Win32_Printer | Select-Object Name,Default,WorkOffline,PrinterStatus | ConvertTo-Json -Compress`);
+  // Get-Printer returns the actual Windows spooler queue names accepted by OpenPrinter.
+  // Win32_Printer can expose stale/legacy WMI entries that are not valid spooler queues.
+  const script = `
+$ErrorActionPreference = 'Stop'
+$defaultName = (Get-CimInstance Win32_Printer | Where-Object { $_.Default -eq $true } | Select-Object -First 1 -ExpandProperty Name)
+$queues = @(Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus,Shared,ShareName)
+foreach ($queue in $queues) {
+  [pscustomobject]@{
+    Name = [string]$queue.Name
+    DriverName = [string]$queue.DriverName
+    PortName = [string]$queue.PortName
+    PrinterStatus = [int]$queue.PrinterStatus
+    Shared = [bool]$queue.Shared
+    ShareName = [string]$queue.ShareName
+    Default = ([string]$queue.Name -ieq [string]$defaultName)
+    WorkOffline = $false
+  }
+}
+ConvertTo-Json -InputObject @($queues | ForEach-Object {
+  [pscustomobject]@{
+    Name = [string]$_.Name
+    DriverName = [string]$_.DriverName
+    PortName = [string]$_.PortName
+    PrinterStatus = [int]$_.PrinterStatus
+    Shared = [bool]$_.Shared
+    ShareName = [string]$_.ShareName
+    Default = ([string]$_.Name -ieq [string]$defaultName)
+    WorkOffline = $false
+  }
+}) -Compress
+`;
+  const raw = await powershell(script);
   if (!raw) return [];
   const parsed = JSON.parse(raw);
   const rows = Array.isArray(parsed) ? parsed : [parsed];
-  return rows.map(p => ({ name: String(p.Name), isDefault: Boolean(p.Default), offline: Boolean(p.WorkOffline), status: Number(p.PrinterStatus || 0) }));
+  return rows.map(p => ({
+    name: String(p.Name || ""),
+    driverName: String(p.DriverName || ""),
+    portName: String(p.PortName || ""),
+    isDefault: Boolean(p.Default),
+    offline: Boolean(p.WorkOffline),
+    status: Number(p.PrinterStatus || 0)
+  })).filter(p => p.name);
 }
 async function printWindowsRaw(printerName, data) {
   if (process.platform !== "win32") throw new Error("Windows printer output is only available on Windows.");
@@ -88,7 +126,7 @@ $requestedName = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINTER_NAME')
 $dataFile = [Environment]::GetEnvironmentVariable('UNIQUEPOS_PRINT_DATA_FILE')
 if (-not (Test-Path -LiteralPath $dataFile -PathType Leaf)) { throw "Receipt data file was not found." }
 
-$printers = @(Get-CimInstance Win32_Printer)
+$printers = @(Get-Printer)
 $physicalPrinters = @($printers | Where-Object {
   $_.Name -notmatch '(?i)Microsoft Print to PDF|Microsoft XPS|OneNote|Fax|Send to OneNote'
 })
@@ -100,7 +138,8 @@ if ($requestedName) {
   } | Select-Object -First 1
 }
 if (-not $printer) {
-  $printer = $physicalPrinters | Where-Object { $_.Default -eq $true } | Select-Object -First 1
+  $defaultName = (Get-CimInstance Win32_Printer | Where-Object { $_.Default -eq $true } | Select-Object -First 1 -ExpandProperty Name)
+  $printer = $physicalPrinters | Where-Object { ([string]$_.Name).Trim() -ieq ([string]$defaultName).Trim() } | Select-Object -First 1
 }
 if (-not $printer) {
   $printer = $physicalPrinters | Where-Object { $_.Name -match '(?i)xprinter|thermal|receipt|pos' } | Select-Object -First 1
@@ -205,8 +244,8 @@ async function printJob(job) {
 const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return json(res, 204, {});
   try {
-    if (req.method === "GET" && req.url === "/health") return json(res, 200, { ok: true, service: "UniquePOS Thermal Print Agent", port: PORT });
-    if (req.method === "GET" && req.url === "/printers") return json(res, 200, { ok: true, printers: await listWindowsPrinters(), config: loadConfig() });
+    if (req.method === "GET" && req.url === "/health") return json(res, 200, { ok: true, service: "UniquePOS Thermal Print Agent", version: AGENT_VERSION, port: PORT });
+    if (req.method === "GET" && req.url === "/printers") return json(res, 200, { ok: true, version: AGENT_VERSION, printers: await listWindowsPrinters(), config: loadConfig() });
     if (req.method === "POST" && req.url === "/print") { const job = await readBody(req); const printerName = await printJob(job); return json(res, 200, { ok: true, printerName, message: "Receipt sent to printer." }); }
     if (req.method === "POST" && req.url === "/config") { const body = await readBody(req); saveConfig({ ...loadConfig(), ...body }); return json(res, 200, { ok: true, config: loadConfig() }); }
     return json(res, 404, { ok: false, error: "Not found" });
