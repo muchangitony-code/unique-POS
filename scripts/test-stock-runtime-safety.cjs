@@ -35,7 +35,7 @@ assert.match(destructiveMigration, /DROP TABLE IF EXISTS public\.stock_movements
 const policy = JSON.parse(read('migration-safety.json'));
 assert.equal(policy['0030_inventory_v3_authoritative.sql']?.action, 'retired',
   'The unused V3 schema migration must remain retired and must not execute.');
-assert.notEqual(policy['0031_destroy_legacy_inventory_subsystem.sql']?.action, 'retired',
-  'The destructive V3 cutover must remain an explicit deployment blocker.');
+assert.equal(policy['0031_destroy_legacy_inventory_subsystem.sql']?.action, 'retired',
+  'The destructive V3 cutover must be retired so deployment is blocked if it remains pending.');
 
 console.log('Stock runtime safety checks passed. Destructive migration 0031 remains blocked.');
