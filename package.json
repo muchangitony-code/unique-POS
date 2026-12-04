@@ -8,12 +8,13 @@
   },
   "scripts": {
     "start": "node app.js",
-    "build": "node scripts/test-stock-runtime-safety.cjs && node scripts/auto-product-code-ui.cjs && node scripts/quotation-custom-item-ui.cjs && node scripts/product-category-free-entry-ui.cjs && node scripts/pdf-custom-item-display.cjs && node scripts/test-pdf-custom-item-display.cjs && node scripts/verify-quotation-custom-item-ui.cjs && npm run build:frontend && node scripts/build.cjs",
+    "build": "node scripts/test-stock-runtime-safety.cjs && npm run build:db && node scripts/auto-product-code-ui.cjs && node scripts/quotation-custom-item-ui.cjs && node scripts/product-category-free-entry-ui.cjs && node scripts/pdf-custom-item-display.cjs && node scripts/test-pdf-custom-item-display.cjs && node scripts/verify-quotation-custom-item-ui.cjs && npm run build:frontend && node scripts/build.cjs",
     "build:frontend": "vite build --config vite.config.mjs",
     "thermal-agent": "node tools/thermal-print-agent.cjs",
     "db:migrate": "node scripts/deploy-migrations.cjs",
     "db:migration-audit": "node scripts/migration-safety.cjs",
-    "test:deployment-safety": "node tests/deployment-safety.cjs"
+    "test:deployment-safety": "node tests/deployment-safety.cjs",
+    "build:db": "npm --workspace @workspace/db run build"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -87,12 +88,16 @@
     "vaul": "^1.1.0",
     "wouter": "^3.3.5",
     "write-excel-file": "^4.1.0",
-    "zod": "^3.25.76"
+    "zod": "^3.25.76",
+    "@workspace/db": "file:packages/db"
   },
   "devDependencies": {
     "@types/node": "^25.3.3",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "typescript": "^5.9.3"
-  }
+  },
+  "workspaces": [
+    "packages/db"
+  ]
 }
