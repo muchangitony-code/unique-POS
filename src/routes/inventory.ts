@@ -145,23 +145,29 @@ router.post("/inventory/set", requireRole("administrator", "manager", "storekeep
 });
 
 router.post("/inventory/adjust", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
-  const { product_id, quantity, reason, notes } = req.body;
-  if (!product_id || quantity === undefined) { res.status(400).json({ error: "product_id and quantity required" }); return; }
-  if (!Number.isInteger(quantity) || quantity === 0) { res.status(400).json({ error: "quantity must be a non-zero integer" }); return; }
-  const [product] = await db.select().from(productsTable).where(eq(productsTable.id, product_id));
+  const productId = Number(req.body.product_id);
+  const quantity = Number(req.body.quantity);
+  const reason = String(req.body.reason || req.body.notes || "").trim();
+  if (!Number.isInteger(productId) || productId <= 0) { res.status(400).json({ error: "Select a valid product" }); return; }
+  if (!Number.isInteger(quantity) || quantity === 0) { res.status(400).json({ error: "Adjustment must be a non-zero whole number" }); return; }
+  if (!reason) { res.status(400).json({ error: "A reason is required for stock adjustments" }); return; }
+  const [product] = await db.select().from(productsTable).where(eq(productsTable.id, productId));
   if (!product) { res.status(404).json({ error: "Product not found" }); return; }
   const branchId = await resolveWriteBranchId(req);
-  const result = await applyStockDelta(branchId, product_id, quantity);
-  if (!result.ok) { res.status(400).json({ error: `Adjustment would make stock negative — only ${result.before} in stock` }); return; }
-  const { before, after } = result;
-  const [m] = await db.insert(stockMovementsTable).values({
-    branchId, productId: product_id, type: "adjustment", quantity, quantityBefore: before, quantityAfter: after,
-    reference: `ADJ-${Date.now()}`, notes: notes ?? reason,
-  }).returning();
-  await logAudit(req, { action: "stock.adjusted", entityType: "product", entityId: product_id, description: `Adjusted stock of "${product.productName}" by ${quantity > 0 ? "+" : ""}${quantity} — ${before} → ${after}. Reason: ${reason ?? notes ?? "—"}`, metadata: { before: { current_stock: before }, after: { current_stock: after }, reason: reason ?? notes ?? null } });
-  res.status(201).json(formatMovement(m, product.productName));
+  const movement = await db.transaction(async (tx) => {
+    const result = await applyStockDelta(branchId, productId, quantity, {}, tx);
+    if (!result.ok) return { insufficient: result.before } as const;
+    const [created] = await tx.insert(stockMovementsTable).values({
+      branchId, productId, type: "adjustment", quantity,
+      quantityBefore: result.before, quantityAfter: result.after,
+      reference: `ADJ-${Date.now()}`, notes: reason,
+    }).returning();
+    return { movement: created } as const;
+  });
+  if ("insufficient" in movement) { res.status(400).json({ error: `Adjustment would make stock negative — only ${movement.insufficient} in stock` }); return; }
+  await logAudit(req, { action: "stock.adjusted", entityType: "product", entityId: productId, description: `Adjusted "${product.productName}" by ${quantity > 0 ? "+" : ""}${quantity} — ${movement.movement.quantityBefore} → ${movement.movement.quantityAfter}. Reason: ${reason}`, metadata: { branch_id: branchId, reason } });
+  res.status(201).json(formatMovement(movement.movement, product.productName));
 });
-
 // ─── Cross-branch stock transfers (approval workflow) ─────────────────────────
 
 router.get("/inventory/transfers", async (req, res): Promise<void> => {
