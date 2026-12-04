@@ -394,6 +394,17 @@ export default function Products() {
                     <div className="sm:col-span-2 border-b pb-2"><h3 className="font-semibold">Product details</h3><p className="text-xs text-muted-foreground">Name, category, brand and supplier.</p></div>
                     <FormField
                       control={form.control}
+                      name="product_name"
+                      render={({ field }) => (
+                        <FormItem className="sm:col-span-2">
+                          <FormLabel>Product Name</FormLabel>
+                          <FormControl><Input {...field} /></FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
                       name="product_code"
                       render={({ field }) => (
                         <FormItem>
@@ -436,17 +447,7 @@ export default function Products() {
                         <BarcodeDisplay value={currentBarcode} height={50} fontSize={11} />
                       </div>
                     )}
-                    <FormField
-                      control={form.control}
-                      name="product_name"
-                      render={({ field }) => (
-                        <FormItem className="sm:col-span-2">
-                          <FormLabel>Product Name</FormLabel>
-                          <FormControl><Input {...field} /></FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
+
                     <FormField
                       control={form.control}
                       name="category_id"
