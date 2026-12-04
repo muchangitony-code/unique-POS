@@ -59,6 +59,7 @@ const productSchema = z.object({
   selling_price: z.coerce.number().min(0),
   vat_rate: z.coerce.number().min(0).optional(),
   current_stock: z.coerce.number().min(0).optional(),
+  adjustment_reason: z.string().optional(),
   min_stock: z.coerce.number().min(0).optional(),
   image_url: z.string().url().optional().or(z.literal('')),
   unit: z.string().optional(),
@@ -191,6 +192,7 @@ export default function Products() {
       selling_price: 0,
       vat_rate: 16,
       current_stock: 0,
+      adjustment_reason: '',
       min_stock: 5,
       image_url: '',
       unit: 'pcs',
@@ -198,6 +200,10 @@ export default function Products() {
   });
 
   const onSubmit = (data: ProductFormValues) => {
+    if (editingProduct && Number(data.current_stock ?? editingProduct.current_stock) !== Number(editingProduct.current_stock) && !String(data.adjustment_reason || '').trim()) {
+      toast.error('Enter a reason when correcting the stock quantity.');
+      return;
+    }
     if (editingProduct) {
       updateProduct.mutate(
         { id: editingProduct.id, data },
@@ -207,6 +213,7 @@ export default function Products() {
             queryClient.invalidateQueries({ queryKey: getGetProductsQueryKey() });
             closeDialog();
           },
+          onError: (error) => toast.error(error instanceof Error ? error.message : 'Could not update product. Please try again.'),
         }
       );
     } else {
@@ -218,6 +225,7 @@ export default function Products() {
             queryClient.invalidateQueries({ queryKey: getGetProductsQueryKey() });
             closeDialog();
           },
+          onError: (error) => toast.error(error instanceof Error ? error.message : 'Could not create product. Please try again.'),
         }
       );
     }
@@ -250,6 +258,7 @@ export default function Products() {
       selling_price: product.selling_price,
       vat_rate: product.vat_rate || 16,
       current_stock: product.current_stock,
+      adjustment_reason: '',
       min_stock: product.min_stock,
       image_url: product.image_url || '',
       unit: product.unit || 'pcs',
@@ -374,13 +383,15 @@ export default function Products() {
                 <Plus className="mr-2 h-4 w-4" /> Add Product
               </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[700px] max-h-[90vh] overflow-y-auto">
+            <DialogContent className="sm:max-w-[760px] max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>{editingProduct ? 'Edit Product' : 'Add New Product'}</DialogTitle>
               </DialogHeader>
               <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 py-4">
+                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5 py-4">
+                  <p className="text-sm text-muted-foreground">Enter the product name and prices first. SKU is generated automatically. Set opening stock when adding a new item; when editing, correct the counted stock with a reason.</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="sm:col-span-2 border-b pb-2"><h3 className="font-semibold">Product details</h3><p className="text-xs text-muted-foreground">Name, category, brand and supplier.</p></div>
                     <FormField
                       control={form.control}
                       name="product_code"
@@ -513,6 +524,7 @@ export default function Products() {
                         </FormItem>
                       )}
                     />
+                    <div className="sm:col-span-2 border-b pb-2 pt-2"><h3 className="font-semibold">Pricing</h3><p className="text-xs text-muted-foreground">Enter buying and selling prices in Kenyan shillings.</p></div>
                     <FormField
                       control={form.control}
                       name="cost_price"
@@ -535,17 +547,32 @@ export default function Products() {
                         </FormItem>
                       )}
                     />
+                    <div className="sm:col-span-2 border-b pb-2 pt-2"><h3 className="font-semibold">Stock</h3><p className="text-xs text-muted-foreground">Opening stock is recorded for the active branch. Stock corrections are saved as auditable movements.</p></div>
                     <FormField
                       control={form.control}
                       name="current_stock"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Initial Stock</FormLabel>
-                          <FormControl><Input type="number" {...field} disabled={!!editingProduct} /></FormControl>
+                          <FormLabel>{editingProduct ? 'Set Stock To (physical count)' : 'Opening Stock'}</FormLabel>
+                          <FormControl><Input type="number" min="0" step="1" {...field} /></FormControl>
+                          <p className="text-xs text-muted-foreground">{editingProduct ? 'Enter the actual quantity counted. The system records only the difference as a stock adjustment.' : 'Enter the quantity currently on hand at this branch. Use 0 if there is no opening stock.'}</p>
                           <FormMessage />
                         </FormItem>
                       )}
                     />
+                    {editingProduct && (
+                      <FormField
+                        control={form.control}
+                        name="adjustment_reason"
+                        render={({ field }) => (
+                          <FormItem className="sm:col-span-2">
+                            <FormLabel>Reason for stock correction</FormLabel>
+                            <FormControl><Input placeholder="e.g. Physical stock count correction" {...field} /></FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    )}
                     <FormField
                       control={form.control}
                       name="min_stock"
@@ -572,7 +599,7 @@ export default function Products() {
                   <div className="flex justify-end pt-4">
                     <Button type="button" variant="outline" className="mr-2" onClick={closeDialog}>Cancel</Button>
                     <Button type="submit" disabled={createProduct.isPending || updateProduct.isPending}>
-                      {editingProduct ? 'Update Product' : 'Create Product'}
+                      {createProduct.isPending || updateProduct.isPending ? 'Saving…' : editingProduct ? 'Save Changes' : 'Create Product'}
                     </Button>
                   </div>
                 </form>
