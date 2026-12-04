@@ -92,19 +92,56 @@ router.get("/inventory/movements", async (req, res): Promise<void> => {
 });
 
 router.post("/inventory/receive", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
-  const { product_id, quantity, notes, reference } = req.body;
-  if (!product_id || !quantity) { res.status(400).json({ error: "product_id and quantity required" }); return; }
-  if (!Number.isInteger(quantity) || quantity <= 0) { res.status(400).json({ error: "quantity must be a positive integer" }); return; }
-  const [product] = await db.select().from(productsTable).where(eq(productsTable.id, product_id));
+  const productId = Number(req.body.product_id);
+  const quantity = Number(req.body.quantity);
+  const { notes, reference } = req.body;
+  if (!Number.isInteger(productId) || productId <= 0) { res.status(400).json({ error: "Select a valid product" }); return; }
+  if (!Number.isInteger(quantity) || quantity <= 0) { res.status(400).json({ error: "Quantity to add must be a positive whole number" }); return; }
+  const [product] = await db.select().from(productsTable).where(eq(productsTable.id, productId));
   if (!product) { res.status(404).json({ error: "Product not found" }); return; }
   const branchId = await resolveWriteBranchId(req);
-  const { before, after } = await adjustBranchStock(branchId, product_id, (b) => b + quantity);
-  const [m] = await db.insert(stockMovementsTable).values({
-    branchId, productId: product_id, type: "receive", quantity, quantityBefore: before, quantityAfter: after,
-    reference: reference ?? `REC-${Date.now()}`, notes,
-  }).returning();
-  await logAudit(req, { action: "stock.received", entityType: "product", entityId: product_id, description: `Received ${quantity} units of "${product.productName}" — stock ${before} → ${after}`, metadata: { reference } });
-  res.status(201).json(formatMovement(m, product.productName));
+  const movement = await db.transaction(async (tx) => {
+    const result = await applyStockDelta(branchId, productId, quantity, {}, tx);
+    if (!result.ok) throw new Error("Unable to apply stock receipt");
+    const [created] = await tx.insert(stockMovementsTable).values({
+      branchId, productId, type: "receive", quantity,
+      quantityBefore: result.before, quantityAfter: result.after,
+      reference: reference || `REC-${Date.now()}`, notes: notes || null,
+    }).returning();
+    return created;
+  });
+  await logAudit(req, { action: "stock.received", entityType: "product", entityId: productId, description: `Received ${quantity} units of "${product.productName}" — stock ${movement.quantityBefore} → ${movement.quantityAfter}`, metadata: { branch_id: branchId, reference: reference || null } });
+  res.status(201).json(formatMovement(movement, product.productName));
+});
+/** Set an exact on-hand quantity for the active branch, with a complete audit movement. */
+router.post("/inventory/set", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
+  const productId = Number(req.body.product_id);
+  const target = Number(req.body.quantity);
+  const reason = String(req.body.reason || req.body.notes || "").trim();
+  if (!Number.isInteger(productId) || productId <= 0) { res.status(400).json({ error: "Select a valid product" }); return; }
+  if (!Number.isInteger(target) || target < 0) { res.status(400).json({ error: "Exact stock quantity must be a non-negative whole number" }); return; }
+  if (!reason) { res.status(400).json({ error: "A reason is required when setting an exact stock quantity" }); return; }
+  const [product] = await db.select().from(productsTable).where(eq(productsTable.id, productId));
+  if (!product) { res.status(404).json({ error: "Product not found" }); return; }
+  const branchId = await resolveWriteBranchId(req);
+  const movement = await db.transaction(async (tx) => {
+    await tx.insert(productStockTable).values({ branchId, productId, currentStock: 0, minStock: 0 }).onConflictDoNothing();
+    const [row] = await tx.select().from(productStockTable)
+      .where(and(eq(productStockTable.branchId, branchId), eq(productStockTable.productId, productId))).for("update");
+    const before = Number(row?.currentStock ?? 0);
+    const delta = target - before;
+    await tx.update(productStockTable).set({ currentStock: target })
+      .where(and(eq(productStockTable.branchId, branchId), eq(productStockTable.productId, productId)));
+    if (delta === 0) return null;
+    const [created] = await tx.insert(stockMovementsTable).values({
+      branchId, productId, type: "adjustment", quantity: delta,
+      quantityBefore: before, quantityAfter: target, reference: `SET-${Date.now()}`, notes: reason,
+    }).returning();
+    return created;
+  });
+  if (!movement) { res.json({ message: "Stock is already at that quantity", current_stock: target }); return; }
+  await logAudit(req, { action: "stock.set", entityType: "product", entityId: productId, description: `Set "${product.productName}" stock from ${movement.quantityBefore} to ${movement.quantityAfter}`, metadata: { branch_id: branchId, reason } });
+  res.status(201).json(formatMovement(movement, product.productName));
 });
 
 router.post("/inventory/adjust", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
