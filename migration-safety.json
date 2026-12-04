@@ -28,5 +28,8 @@
   },
   "0028_initialize_clean_inventory_catalog.sql": {
     "action": "retired"
+  },
+  "0030_inventory_v3_authoritative.sql": {
+    "action": "retired"
   }
 }
