@@ -1,4 +1,4 @@
-name: Inventory regression
+name: Canonical stock regression
 
 on:
   push:
@@ -16,11 +16,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Inventory architecture regression
+      - name: Canonical stock architecture regression
         run: node tests/inventory-runtime-architecture.cjs
       - name: Branch inventory regression
         run: node scripts/branch-inventory-regression.cjs
       - name: Syntax check inventory modules
         run: |
-          node --check server/inventory-v3.cjs
           node --check server/pdf/bundle-loader.cjs
+          node --check scripts/test-stock-runtime-safety.cjs
