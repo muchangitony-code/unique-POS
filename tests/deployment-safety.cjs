@@ -38,7 +38,8 @@ const knownRetired = [
   '0023_production_catalog_clean_slate.sql',
   '0023_production_catalog_wipe.sql',
   '0023_production_clean_slate_catalog.sql',
-  '0028_initialize_clean_inventory_catalog.sql'
+  '0028_initialize_clean_inventory_catalog.sql',
+  '0031_destroy_legacy_inventory_subsystem.sql'
 ];
 for (const name of knownRetired) {
   const row = scanned.find((item) => item.name === name);
