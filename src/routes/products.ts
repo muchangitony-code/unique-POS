@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { requireRole } from "../lib/permissions";
 import { eq, sql, and, ilike } from "drizzle-orm";
-import { db, productsTable, categoriesTable, brandsTable, suppliersTable, stockMovementsTable } from "@workspace/db";
+import { db, productsTable, categoriesTable, brandsTable, suppliersTable, productStockTable, stockMovementsTable } from "@workspace/db";
 import { logAudit } from "../lib/audit";
 import { getBranchScope, resolveWriteBranchId } from "../lib/branch-scope";
 import { loadStockMap, getBranchStockRow, setBranchStock } from "../lib/stock";
@@ -62,24 +62,38 @@ router.get("/products", requireRole("administrator", "manager", "storekeeper", "
 
 router.post("/products", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
   const { product_code, barcode, product_name, description, category_id, brand_id, supplier_id, cost_price, selling_price, vat_rate, current_stock, min_stock, image_url, unit } = req.body;
-  if (!product_name) { res.status(400).json({ error: "product_name required" }); return; }
+  if (!String(product_name ?? "").trim()) { res.status(400).json({ error: "Product name is required" }); return; }
+  const openingStock = Number(current_stock ?? 0);
+  const minimumStock = Number(min_stock ?? 0);
+  const costPrice = Number(cost_price ?? 0);
+  const sellingPrice = Number(selling_price ?? 0);
+  const vatRate = Number(vat_rate ?? 16);
+  if (![openingStock, minimumStock, costPrice, sellingPrice, vatRate].every(Number.isFinite) || openingStock < 0 || minimumStock < 0 || costPrice < 0 || sellingPrice < 0 || vatRate < 0) {
+    res.status(400).json({ error: "Stock, prices and tax rate must be valid non-negative numbers" }); return;
+  }
   const [category] = category_id ? await db.select({ name: categoriesTable.name }).from(categoriesTable).where(eq(categoriesTable.id, Number(category_id))) : [];
   const requestedCode = typeof product_code === "string" ? product_code.trim() : "";
   const finalProductCode = (!requestedCode || requestedCode.toUpperCase() === "AUTO") ? await generateProductCode(category?.name) : requestedCode;
-  const [p] = await db.insert(productsTable).values({
-    productCode: finalProductCode, barcode, productName: product_name, description,
-    categoryId: category_id, brandId: brand_id, supplierId: supplier_id,
-    costPrice: cost_price?.toString() ?? "0", sellingPrice: selling_price?.toString() ?? "0",
-    vatRate: vat_rate?.toString() ?? "16", currentStock: current_stock ?? 0, minStock: min_stock ?? 0,
-    imageUrl: image_url, unit,
-  }).returning();
   const branchId = await resolveWriteBranchId(req);
-  await setBranchStock(branchId, p.id, current_stock ?? 0, min_stock ?? 0);
-  if ((current_stock ?? 0) > 0) {
-    await db.insert(stockMovementsTable).values({ branchId, productId: p.id, type: "opening", quantity: current_stock, quantityBefore: 0, quantityAfter: current_stock, reference: `OPEN-${p.productCode}`, notes: "Opening stock" });
-  }
-  await logAudit(req, { action: "product.created", entityType: "product", entityId: p.id, description: `Created product "${p.productName}" (${p.productCode})` });
-  res.status(201).json(formatProduct(p, category?.name, undefined, undefined, { current: current_stock ?? 0, min: min_stock ?? 0 }));
+  const p = await db.transaction(async (tx) => {
+    const [created] = await tx.insert(productsTable).values({
+      productCode: finalProductCode, barcode: barcode || null, productName: String(product_name).trim(), description,
+      categoryId: category_id ? Number(category_id) : null, brandId: brand_id ? Number(brand_id) : null, supplierId: supplier_id ? Number(supplier_id) : null,
+      costPrice: String(costPrice), sellingPrice: String(sellingPrice),
+      vatRate: String(vatRate), currentStock: openingStock, minStock: minimumStock,
+      imageUrl: image_url || null, unit: unit || "pcs",
+    }).returning();
+    await tx.insert(productStockTable).values({ branchId, productId: created.id, currentStock: openingStock, minStock: minimumStock });
+    if (openingStock > 0) {
+      await tx.insert(stockMovementsTable).values({
+        branchId, productId: created.id, type: "opening", quantity: openingStock,
+        quantityBefore: 0, quantityAfter: openingStock, reference: `OPEN-${created.productCode}`, notes: "Opening stock",
+      });
+    }
+    return created;
+  });
+  await logAudit(req, { action: "product.created", entityType: "product", entityId: p.id, description: `Created product "${p.productName}" (${p.productCode})`, metadata: { branch_id: branchId, opening_stock: openingStock } });
+  res.status(201).json(formatProduct(p, category?.name, undefined, undefined, { current: openingStock, min: minimumStock }));
 });
 
 export function makeBarcode(productCode: string, productId: number): string {
@@ -132,35 +146,66 @@ router.get("/products/:id", requireRole("administrator", "manager", "storekeeper
 
 router.patch("/products/:id", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const { product_code, barcode, product_name, description, category_id, brand_id, supplier_id, cost_price, selling_price, vat_rate, current_stock, min_stock, image_url, unit } = req.body;
+  const { product_code, barcode, product_name, description, category_id, brand_id, supplier_id, cost_price, selling_price, vat_rate, current_stock, min_stock, image_url, unit, adjustment_reason } = req.body;
   const [before] = await db.select().from(productsTable).where(eq(productsTable.id, id));
   if (!before) { res.status(404).json({ error: "Product not found" }); return; }
+
   const updateData: Record<string, unknown> = {};
   if (product_code !== undefined) updateData.productCode = product_code;
-  if (barcode !== undefined) updateData.barcode = barcode;
-  if (product_name !== undefined) updateData.productName = product_name;
+  if (barcode !== undefined) updateData.barcode = barcode || null;
+  if (product_name !== undefined) updateData.productName = String(product_name).trim();
   if (description !== undefined) updateData.description = description;
-  if (category_id !== undefined) updateData.categoryId = category_id;
-  if (brand_id !== undefined) updateData.brandId = brand_id;
-  if (supplier_id !== undefined) updateData.supplierId = supplier_id;
-  if (cost_price !== undefined) updateData.costPrice = cost_price.toString();
-  if (selling_price !== undefined) updateData.sellingPrice = selling_price.toString();
-  if (vat_rate !== undefined) updateData.vatRate = vat_rate.toString();
-  if (image_url !== undefined) updateData.imageUrl = image_url;
-  if (unit !== undefined) updateData.unit = unit;
-  const [p] = Object.keys(updateData).length ? await db.update(productsTable).set(updateData).where(eq(productsTable.id, id)).returning() : [before];
-  const branchId = await resolveWriteBranchId(req);
-  if (current_stock !== undefined || min_stock !== undefined) {
-    const row = await getBranchStockRow(branchId, id);
-    const newCur = current_stock !== undefined ? current_stock : (row?.currentStock ?? 0);
-    const newMin = min_stock !== undefined ? min_stock : (row?.minStock ?? 0);
-    await setBranchStock(branchId, id, newCur, newMin);
-  }
-  const stockRow = await getBranchStockRow(branchId, id);
-  const stock = { current: stockRow?.currentStock ?? 0, min: stockRow?.minStock ?? p.minStock };
+  if (category_id !== undefined) updateData.categoryId = category_id === "" || category_id == null ? null : Number(category_id);
+  if (brand_id !== undefined) updateData.brandId = brand_id === "" || brand_id == null ? null : Number(brand_id);
+  if (supplier_id !== undefined) updateData.supplierId = supplier_id === "" || supplier_id == null ? null : Number(supplier_id);
+  if (cost_price !== undefined) updateData.costPrice = String(cost_price);
+  if (selling_price !== undefined) updateData.sellingPrice = String(selling_price);
+  if (vat_rate !== undefined) updateData.vatRate = String(vat_rate);
+  if (image_url !== undefined) updateData.imageUrl = image_url || null;
+  if (unit !== undefined) updateData.unit = unit || "pcs";
+
+  const targetStock = current_stock === undefined ? undefined : Number(current_stock);
+  const minimumStock = min_stock === undefined ? undefined : Number(min_stock);
+  if (targetStock !== undefined && (!Number.isFinite(targetStock) || targetStock < 0)) { res.status(400).json({ error: "Stock quantity must be a non-negative number" }); return; }
+  if (minimumStock !== undefined && (!Number.isFinite(minimumStock) || minimumStock < 0)) { res.status(400).json({ error: "Minimum stock must be a non-negative number" }); return; }
+
+  const branchId = targetStock !== undefined || minimumStock !== undefined ? await resolveWriteBranchId(req) : null;
+  const reason = String(adjustment_reason ?? "").trim();
+  const result = await db.transaction(async (tx) => {
+    const [p] = Object.keys(updateData).length
+      ? await tx.update(productsTable).set(updateData).where(eq(productsTable.id, id)).returning()
+      : [before];
+    let stock: { current: number; min: number } | undefined;
+    if (branchId != null) {
+      await tx.insert(productStockTable).values({ branchId, productId: id, currentStock: 0, minStock: 0 }).onConflictDoNothing();
+      const [row] = await tx.select().from(productStockTable)
+        .where(and(eq(productStockTable.branchId, branchId), eq(productStockTable.productId, id))).for("update");
+      const previous = Number(row?.currentStock ?? 0);
+      const next = targetStock === undefined ? previous : targetStock;
+      const nextMin = minimumStock === undefined ? Number(row?.minStock ?? 0) : minimumStock;
+      const delta = next - previous;
+      if (delta !== 0 && !reason) throw new Error("A reason is required when correcting stock");
+      await tx.update(productStockTable).set({ currentStock: next, minStock: nextMin })
+        .where(and(eq(productStockTable.branchId, branchId), eq(productStockTable.productId, id)));
+      if (delta !== 0) {
+        await tx.insert(stockMovementsTable).values({
+          branchId, productId: id, type: "adjustment", quantity: delta,
+          quantityBefore: previous, quantityAfter: next, reference: `EDIT-${id}-${Date.now()}`, notes: reason,
+        });
+      }
+      stock = { current: next, min: nextMin };
+    }
+    return { product: p, stock };
+  });
+  const stockRow = result.stock ?? await getBranchStockRow(await resolveWriteBranchId(req), id);
+  const stock = { current: Number(stockRow?.currentStock ?? result.stock?.current ?? 0), min: Number(stockRow?.minStock ?? result.stock?.min ?? result.product.minStock) };
+  const afterSnap = formatProduct(result.product, undefined, undefined, undefined, stock);
   const beforeSnap = formatProduct(before);
-  const afterSnap = formatProduct(p, undefined, undefined, undefined, stock);
-  await logAudit(req, { action: "product.updated", entityType: "product", entityId: p.id, description: `Updated product "${p.productName}" (${p.productCode})`, metadata: { before: beforeSnap, after: afterSnap } });
+  await logAudit(req, {
+    action: "product.updated", entityType: "product", entityId: result.product.id,
+    description: `Updated product "${result.product.productName}" (${result.product.productCode})`,
+    metadata: { before: beforeSnap, after: afterSnap, stock_adjustment_reason: reason || null },
+  });
   res.json(afterSnap);
 });
 
