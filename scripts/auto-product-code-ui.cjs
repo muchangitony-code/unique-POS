@@ -18,7 +18,7 @@ source = source.replace(
 );
 source = source.replace(
   /<FormLabel>Product Code<\/FormLabel>\s*<FormControl><Input \{\.\.\.field\} \/><\/FormControl>/,
-  "<FormLabel>Product Code</FormLabel>\n                          <FormControl><Input {...field} value=\"Automatic\" readOnly /></FormControl>"
+  "<FormLabel>Product Code</FormLabel>\n                          <FormControl><Input {...field} value={editingProduct ? field.value : \"Automatic\"} readOnly /></FormControl>"
 );
 
 // Guarantee AUTO is sent to the server even if a browser restores an old blank value.
