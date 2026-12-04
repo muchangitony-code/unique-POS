@@ -41,7 +41,7 @@ if(runtimeSource.includes(stalePinoWorkerPath)){
   console.log('[build] corrected bundled Pino worker path to the runtime directory');
 }
 const startupAnchor='runStartupMigrations().then(() => {';
-const guardedStartup='const startupMigrations = Promise.resolve();\\nstartupMigrations.then(() => {';
+const guardedStartup='const startupMigrations = Promise.resolve();\nstartupMigrations.then(() => {';
 if(runtimeSource.includes(startupAnchor)){
   runtimeSource=runtimeSource.replace(startupAnchor,guardedStartup);
   runtimeChanged=true;
