@@ -18,13 +18,13 @@ source = source.replace(
 );
 source = source.replace(
   /<FormLabel>Product Code<\/FormLabel>\s*<FormControl><Input \{\.\.\.field\} \/><\/FormControl>/,
-  "<FormLabel>Product Code</FormLabel>\n                          <FormControl><Input {...field} value=\"Automatic\" readOnly /></FormControl>"
+  "<FormLabel>Product Code</FormLabel>\n                          <FormControl><Input {...field} value={editingProduct ? field.value : \"Automatic\"} readOnly /></FormControl>"
 );
 
 // Guarantee AUTO is sent to the server even if a browser restores an old blank value.
 source = source.replace(
   /const onSubmit = \(data: ProductFormValues\) => \{/,
-  "const onSubmit = (data: ProductFormValues) => {\n    const payload: ProductFormValues = { ...data, product_code: data.product_code?.trim() || 'AUTO' };"
+  "const onSubmit = (data: ProductFormValues) => {\n    const payload: ProductFormValues = { ...data, product_code: data.product_code?.trim() || 'AUTO' };\n    if (editingProduct) {\n      if (Number(payload.current_stock) === Number(editingProduct.current_stock)) delete payload.current_stock;\n      if (Number(payload.min_stock) === Number(editingProduct.min_stock)) delete payload.min_stock;\n    }"
 );
 source = source.replace(/\{ id: editingProduct\.id, data \}/g, "{ id: editingProduct.id, data: payload }");
 source = source.replace(/\{ data \}/g, "{ data: payload }");
