@@ -398,7 +398,7 @@ export default function Products() {
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>Product Code</FormLabel>
-                          <FormControl><Input {...field} /></FormControl>
+                          <FormControl><Input {...field} value={editingProduct ? field.value : "Automatic"} readOnly /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )}
