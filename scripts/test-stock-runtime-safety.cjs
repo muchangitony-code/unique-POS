@@ -8,6 +8,14 @@ const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
 const runtimeLoader = read('server/pdf/bundle-loader.cjs');
+const dbModule = read('packages/db/src/index.ts');
+const dbSchema = read('packages/db/src/schema.ts');
+assert.match(dbModule, /drizzle\(pool, \{ schema \}\)/,
+  'The restored workspace database module must create a typed Drizzle connection.');
+assert.match(dbSchema, /pgTable\("product_stock"/,
+  'The workspace schema must use the existing product_stock table.');
+assert.match(dbSchema, /pgTable\("stock_movements"/,
+  'The workspace schema must use the existing stock_movements ledger.');
 assert.doesNotMatch(runtimeLoader, /inventory-v3|mountInventoryV3|inventory_v3/i,
   'The generated runtime must not mount the parallel V3 inventory subsystem.');
 assert.match(runtimeLoader, /inventory:\s*'product_stock'/,
