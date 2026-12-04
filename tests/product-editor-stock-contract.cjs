@@ -19,4 +19,9 @@ assert.match(route, /type: "adjustment"/, 'Stock corrections must create adjustm
 assert.match(route, /A reason is required when correcting stock/, 'Stock corrections must require a reason');
 assert.match(route, /\.for\("update"\)/, 'Stock correction must lock the branch stock row');
 
+assert.match(route, /Select a single branch before changing stock/, 'All-branch view must not write a stock correction into a guessed branch');
+const buildPatcher = fs.readFileSync(path.join(root, 'scripts/auto-product-code-ui.cjs'), 'utf8');
+assert.match(buildPatcher, /delete payload\\.current_stock/, 'Unchanged stock must not be rewritten during metadata-only edits');
+assert.match(buildPatcher, /delete payload\\.min_stock/, 'Unchanged minimum stock must not be rewritten during metadata-only edits');
+
 console.log('[product-editor-stock-contract] PASS');
