@@ -190,7 +190,7 @@ export default function Products() {
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema),
     defaultValues: {
-      product_code: '',
+      product_code: 'AUTO',
       product_name: '',
       barcode: '',
       cost_price: 0,
@@ -306,7 +306,7 @@ export default function Products() {
   const closeDialog = () => {
     setIsDialogOpen(false);
     setEditingProduct(null);
-    form.reset();
+    form.reset({ product_code: 'AUTO', product_name: '', barcode: '', cost_price: 0, selling_price: 0, vat_rate: 16, current_stock: 0, adjustment_reason: '', min_stock: 5, image_url: '', unit: 'pcs' });
   };
 
   const toggleSelect = (id: number) => {
@@ -446,7 +446,7 @@ export default function Products() {
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>Product Code</FormLabel>
-                          <FormControl><Input {...field} value={editingProduct ? field.value : "Automatic"} readOnly /></FormControl>
+                          <FormControl><Input {...field} value={editingProduct ? field.value : "Automatic (generated on save)"} readOnly /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )}
