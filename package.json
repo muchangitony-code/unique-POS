@@ -8,13 +8,14 @@
   },
   "scripts": {
     "start": "node app.js",
-    "build": "node scripts/test-stock-runtime-safety.cjs && npm run build:db && node scripts/auto-product-code-ui.cjs && node scripts/quotation-custom-item-ui.cjs && node scripts/product-category-free-entry-ui.cjs && node scripts/pdf-custom-item-display.cjs && node scripts/test-pdf-custom-item-display.cjs && node scripts/verify-quotation-custom-item-ui.cjs && npm run build:frontend && node scripts/build.cjs",
+    "build": "node scripts/test-stock-runtime-safety.cjs && npm run build:db && npm run typecheck:server && node scripts/auto-product-code-ui.cjs && node scripts/quotation-custom-item-ui.cjs && node scripts/product-category-free-entry-ui.cjs && node scripts/pdf-custom-item-display.cjs && node scripts/test-pdf-custom-item-display.cjs && node scripts/verify-quotation-custom-item-ui.cjs && npm run build:frontend && node scripts/build.cjs",
     "build:frontend": "vite build --config vite.config.mjs",
     "thermal-agent": "node tools/thermal-print-agent.cjs",
     "db:migrate": "node scripts/deploy-migrations.cjs",
     "db:migration-audit": "node scripts/migration-safety.cjs",
     "test:deployment-safety": "node tests/deployment-safety.cjs",
-    "build:db": "npm --workspace @workspace/db run build"
+    "build:db": "npm --workspace @workspace/db run build",
+    "typecheck:server": "tsc --noEmit -p tsconfig.server.json"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
