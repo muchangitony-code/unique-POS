@@ -257,11 +257,7 @@ export default function Products() {
           : { product_id: restockProduct.id, quantity, reason: restockReason }),
       });
       toast.success(restockMode === 'add' ? 'Stock added successfully.' : 'Stock quantity updated.');
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: getGetProductsQueryKey() }),
-        queryClient.invalidateQueries({ queryKey: getGetStockCountQueryKey() }),
-        queryClient.invalidateQueries({ queryKey: getGetInventoryMovementsQueryKey() }),
-      ]);
+      await queryClient.invalidateQueries();
       setRestockProduct(null);
       setRestockQuantity('1');
       setRestockReason('');
