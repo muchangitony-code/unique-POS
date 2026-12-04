@@ -41,12 +41,12 @@ if(runtimeSource.includes(stalePinoWorkerPath)){
   console.log('[build] corrected bundled Pino worker path to the runtime directory');
 }
 const startupAnchor='runStartupMigrations().then(() => {';
-const guardedStartup='Promise.resolve().then(() => {';
+const guardedStartup='const startupMigrations = Promise.resolve();\\nstartupMigrations.then(() => {';
 if(runtimeSource.includes(startupAnchor)){
   runtimeSource=runtimeSource.replace(startupAnchor,guardedStartup);
   runtimeChanged=true;
   console.log('[build] added explicit opt-out for internal startup migrations in controlled staging');
-} else if(!runtimeSource.includes('Promise.resolve().then(() => {')){
+} else if(!runtimeSource.includes('const startupMigrations = Promise.resolve();')){
   throw new Error('[build] startup migration guard anchor not found; refusing to build an unverified runtime');
 }
 if(runtimeChanged) fs.writeFileSync(runtimeIndex,runtimeSource,'utf8');
