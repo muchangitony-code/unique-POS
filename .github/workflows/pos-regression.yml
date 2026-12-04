@@ -40,6 +40,8 @@ jobs:
           NODE
       - name: Deployment safety regression
         run: node tests/deployment-safety.cjs
+      - name: Product editor and stock contract regression
+        run: node tests/product-editor-stock-contract.cjs
       - name: Verify quotation custom-item integration
         run: |
           node - <<'NODE'
