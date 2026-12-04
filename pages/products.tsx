@@ -555,7 +555,7 @@ export default function Products() {
                         <FormItem>
                           <FormLabel>{editingProduct ? 'Set Stock To (physical count)' : 'Opening Stock'}</FormLabel>
                           <FormControl><Input type="number" min="0" step="1" {...field} /></FormControl>
-                          <p className="text-xs text-muted-foreground">{editingProduct ? 'Enter the actual quantity counted. The system records only the difference as a stock adjustment.' : 'Enter the quantity currently on hand at this branch. Use 0 if there is no opening stock.'}</p>
+                          <p className="text-xs text-muted-foreground">{editingProduct ? 'Enter the actual quantity counted. The system records only the difference as a stock adjustment. If viewing all branches, select one branch in the top bar first.' : 'Enter the quantity currently on hand at this branch. Use 0 if there is no opening stock.'}</p>
                           <FormMessage />
                         </FormItem>
                       )}
