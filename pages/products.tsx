@@ -166,6 +166,11 @@ export default function Products() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isGenerating, setIsGenerating] = useState(false);
+  const [restockProduct, setRestockProduct] = useState<Product | null>(null);
+  const [restockMode, setRestockMode] = useState<'add' | 'set'>('add');
+  const [restockQuantity, setRestockQuantity] = useState('1');
+  const [restockReason, setRestockReason] = useState('');
+  const [restockBusy, setRestockBusy] = useState(false);
   const [generatedSummary, setGeneratedSummary] = useState<Array<{ id: number; product_code: string; product_name: string; barcode: string }> | null>(null);
 
   const { user } = useAuth();
@@ -228,6 +233,42 @@ export default function Products() {
           onError: (error) => toast.error(error instanceof Error ? error.message : 'Could not create product. Please try again.'),
         }
       );
+    }
+  };
+
+  const submitRestock = async () => {
+    if (!restockProduct) return;
+    const quantity = Number(restockQuantity);
+    if (!Number.isInteger(quantity) || quantity < (restockMode === 'add' ? 1 : 0)) {
+      toast.error(restockMode === 'add' ? 'Enter a positive whole number to add.' : 'Enter a non-negative whole number.');
+      return;
+    }
+    if (restockMode === 'set' && !restockReason.trim()) {
+      toast.error('A reason is required when setting an exact quantity.');
+      return;
+    }
+    setRestockBusy(true);
+    try {
+      await customFetch(restockMode === 'add' ? '/inventory/receive' : '/inventory/set', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(restockMode === 'add'
+          ? { product_id: restockProduct.id, quantity, notes: restockReason || undefined }
+          : { product_id: restockProduct.id, quantity, reason: restockReason }),
+      });
+      toast.success(restockMode === 'add' ? 'Stock added successfully.' : 'Stock quantity updated.');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getGetProductsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetStockCountQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetInventoryMovementsQueryKey() }),
+      ]);
+      setRestockProduct(null);
+      setRestockQuantity('1');
+      setRestockReason('');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update stock.');
+    } finally {
+      setRestockBusy(false);
     }
   };
 
@@ -610,6 +651,36 @@ export default function Products() {
         </div>
       </div>
 
+      <Dialog open={!!restockProduct} onOpenChange={(open) => { if (!open && !restockBusy) setRestockProduct(null); }}>
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader><DialogTitle>Quick Stock Update</DialogTitle></DialogHeader>
+          {restockProduct && (
+            <div className="space-y-4">
+              <div className="rounded-md bg-muted p-3">
+                <div className="font-medium">{restockProduct.product_name}</div>
+                <div className="text-sm text-muted-foreground">Current stock: {restockProduct.current_stock} {restockProduct.unit}</div>
+              </div>
+              <div className="flex gap-2">
+                <Button type="button" variant={restockMode === 'add' ? 'default' : 'outline'} onClick={() => setRestockMode('add')}>Add stock (+N)</Button>
+                <Button type="button" variant={restockMode === 'set' ? 'default' : 'outline'} onClick={() => setRestockMode('set')}>Set exact quantity</Button>
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium">{restockMode === 'add' ? 'Quantity to add' : 'New total quantity'}</label>
+                <Input type="number" min={restockMode === 'add' ? 1 : 0} step="1" value={restockQuantity} onChange={e => setRestockQuantity(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium">{restockMode === 'add' ? 'Reference / note (optional)' : 'Reason (required)'}</label>
+                <Input value={restockReason} onChange={e => setRestockReason(e.target.value)} placeholder={restockMode === 'add' ? 'Supplier, LPO or delivery reference' : 'e.g. Physical stock count'} />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setRestockProduct(null)} disabled={restockBusy}>Cancel</Button>
+                <Button type="button" onClick={submitRestock} disabled={restockBusy}>{restockBusy ? 'Saving…' : restockMode === 'add' ? 'Add Stock' : 'Set Quantity'}</Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* Barcode generation summary modal */}
       {generatedSummary && (
         <Dialog open={true} onOpenChange={(open) => { if (!open) setGeneratedSummary(null); }}>
@@ -738,6 +809,7 @@ export default function Products() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
+                        <Button variant="outline" size="sm" onClick={() => { setRestockProduct(product); setRestockMode('add'); setRestockQuantity('1'); setRestockReason(''); }} data-testid={`restock-product-${product.id}`}>Restock</Button>
                         <Button variant="ghost" size="icon" onClick={() => openEditDialog(product)} data-testid={`edit-product-${product.id}`}>
                           <Pencil className="w-4 h-4 text-primary" />
                         </Button>
