@@ -31,5 +31,8 @@
   },
   "0030_inventory_v3_authoritative.sql": {
     "action": "retired"
+  },
+  "0031_destroy_legacy_inventory_subsystem.sql": {
+    "action": "retired"
   }
 }
