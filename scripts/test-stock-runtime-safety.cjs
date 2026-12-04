@@ -1,0 +1,39 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+
+const runtimeLoader = read('server/pdf/bundle-loader.cjs');
+assert.doesNotMatch(runtimeLoader, /inventory-v3|mountInventoryV3|inventory_v3/i,
+  'The generated runtime must not mount the parallel V3 inventory subsystem.');
+assert.match(runtimeLoader, /inventory:\s*'product_stock'/,
+  'The runtime health endpoint must identify the canonical product_stock inventory.');
+
+const build = read('scripts/build.cjs');
+assert.doesNotMatch(build, /inventory-v3/i,
+  'The build must not require or syntax-check the retired V3 inventory runtime.');
+assert.match(build, /const startupMigrations = Promise\.resolve\(\);/,
+  'The generated runtime must preserve its startup hook without running migrations.');
+assert.doesNotMatch(build, /:\s*runStartupMigrations\(\)/,
+  'The build must not enable automatic startup migrations.');
+
+const sourceEntry = read('src/index.ts');
+assert.doesNotMatch(sourceEntry, /runStartupMigrations/,
+  'The TypeScript entrypoint must not execute migrations at application startup.');
+
+const workflow = read('.github/workflows/regression.yml');
+assert.doesNotMatch(workflow, /MIGRATION_ALLOW_DESTRUCTIVE|MIGRATION_DESTRUCTIVE_APPROVAL|MIGRATION_APPROVED_FILES/,
+  'CI must never pre-authorise destructive migrations.');
+
+const destructiveMigration = read('migrations/0031_destroy_legacy_inventory_subsystem.sql');
+assert.match(destructiveMigration, /DROP TABLE IF EXISTS public\.product_stock CASCADE/i);
+assert.match(destructiveMigration, /DROP TABLE IF EXISTS public\.stock_movements CASCADE/i);
+const policy = JSON.parse(read('migration-safety.json'));
+assert.notEqual(policy['0031_destroy_legacy_inventory_subsystem.sql']?.action, 'retired',
+  'The destructive V3 cutover must remain an explicit deployment blocker.');
+
+console.log('Stock runtime safety checks passed. Destructive migration 0031 remains blocked.');
