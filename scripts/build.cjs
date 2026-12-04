@@ -45,7 +45,7 @@ const guardedStartup='const startupMigrations = Promise.resolve();\nstartupMigra
 if(runtimeSource.includes(startupAnchor)){
   runtimeSource=runtimeSource.replace(startupAnchor,guardedStartup);
   runtimeChanged=true;
-  console.log('[build] added explicit opt-out for internal startup migrations in controlled staging');
+  console.log('[build] disabled automatic startup migrations; deployment must run explicitly');
 } else if(!runtimeSource.includes('const startupMigrations = Promise.resolve();')){
   throw new Error('[build] startup migration guard anchor not found; refusing to build an unverified runtime');
 }
