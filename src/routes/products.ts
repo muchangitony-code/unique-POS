@@ -4,7 +4,7 @@ import { eq, sql, and, ilike } from "drizzle-orm";
 import { db, productsTable, categoriesTable, brandsTable, suppliersTable, productStockTable, stockMovementsTable } from "@workspace/db";
 import { logAudit } from "../lib/audit";
 import { getBranchScope, resolveWriteBranchId } from "../lib/branch-scope";
-import { loadStockMap, getBranchStockRow, setBranchStock } from "../lib/stock";
+import { loadStockMap, getBranchStockRow } from "../lib/stock";
 
 const router: IRouter = Router();
 
@@ -169,7 +169,7 @@ router.patch("/products/:id", requireRole("administrator", "manager", "storekeep
   if (targetStock !== undefined && (!Number.isFinite(targetStock) || targetStock < 0)) { res.status(400).json({ error: "Stock quantity must be a non-negative number" }); return; }
   if (minimumStock !== undefined && (!Number.isFinite(minimumStock) || minimumStock < 0)) { res.status(400).json({ error: "Minimum stock must be a non-negative number" }); return; }
 
-  const branchId = targetStock !== undefined || minimumStock !== undefined ? await resolveWriteBranchId(req) : null;
+  const stockChangeRequested = targetStock !== undefined || minimumStock !== undefined;\n  const scope = getBranchScope(req);\n  if (stockChangeRequested && scope.isSuper && scope.mode === "all") { res.status(400).json({ error: "Select a single branch before changing stock." }); return; }\n  const branchId = stockChangeRequested ? await resolveWriteBranchId(req) : null;
   const reason = String(adjustment_reason ?? "").trim();
   const result = await db.transaction(async (tx) => {
     const [p] = Object.keys(updateData).length
