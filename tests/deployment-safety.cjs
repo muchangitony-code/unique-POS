@@ -22,7 +22,10 @@ if (!packageJson.scripts['db:migration-audit']) throw new Error('db:migration-au
 const stagingWorkflow = read('.github/workflows/pos-regression.yml');
 const buildScript = read('scripts/build.cjs');
 if (!/UNIQUEPOS_DISABLE_INTERNAL_STARTUP_MIGRATIONS:\s*["']?1/.test(stagingWorkflow)) throw new Error('Staging startup safety proof must disable internal startup migrations.');
-if (!/UNIQUEPOS_DISABLE_INTERNAL_STARTUP_MIGRATIONS === ["']1["']/.test(buildScript)) throw new Error('Build must honor the controlled startup-migration safety flag.');
+if (!/const startupMigrations = Promise\\.resolve\\(\\);/.test(buildScript)) throw new Error('Build must disable automatic startup migrations unconditionally.');
+if (/runStartupMigrations\\(\\)/.test(buildScript)) throw new Error('Build must not execute startup migrations.');
+const sourceEntry = read('src/index.ts');
+if (/runStartupMigrations/.test(sourceEntry)) throw new Error('TypeScript entrypoint must not execute startup migrations.');
 if (!/require\(["']\.\/server\/index\.cjs["']\)/.test(app)) throw new Error('Application entrypoint must load the production runtime bundle.');
 if (!/MIGRATION_DEPLOY_TOKEN/.test(directRunner) || !/MIGRATION_CONFIRMATION/.test(directRunner)) throw new Error('Direct migration runner is not credential-gated.');
 if (!/policy\[file\]\?\.action === 'retired'/.test(migrationEngine) || !/Destructive migration blocked/.test(migrationEngine)) throw new Error('Migration engine must block retired migrations and require backup-backed destructive approval.');
