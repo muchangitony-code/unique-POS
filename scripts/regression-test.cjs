@@ -224,7 +224,7 @@ async function run() {
     ok("POST /products 201", create.status, create.status === 201, JSON.stringify(create.body));
     createdProductId = create.body && create.body.id;
     ok("POST /products generates product_code on server", create.status,
-      create.status === 201 && typeof create.body?.product_code === "string" && /^[A-Z0-9]{1,4}-\\d{6}$/.test(create.body.product_code),
+      create.status === 201 && typeof create.body?.product_code === "string" && /^[A-Z0-9]{1,4}-\d{6}$/.test(create.body.product_code),
       JSON.stringify(create.body));
 
     if (createdProductId) {
@@ -269,9 +269,14 @@ async function run() {
       post("/inventory/receive", addBody, token, addHeaders),
       post("/inventory/receive", addBody, token, addHeaders),
     ]);
-    ok("Add +N first submission succeeds", adds[0].status, adds[0].status === 201, JSON.stringify(adds[0].body));
-    ok("Add +N duplicate submission is idempotent", adds[1].status,
-      adds[1].status === 200 && adds[1].body?.id === adds[0].body?.id, JSON.stringify(adds[1].body));
+    const createdAdd = adds.find((result) => result.status === 201);
+    const replayedAdd = adds.find((result) => result.status === 200);
+    ok("Add +N creates exactly one movement", adds.filter((result) => result.status === 201).length,
+      adds.filter((result) => result.status === 201).length === 1 && !!createdAdd, JSON.stringify(adds.map((result) => ({ status: result.status, body: result.body }))));
+    ok("Add +N duplicate submission is idempotent", adds.filter((result) => result.status === 200).length,
+      adds.filter((result) => result.status === 200).length === 1 && !!replayedAdd && replayedAdd.body?.id === createdAdd?.body?.id,
+      JSON.stringify(adds.map((result) => ({ status: result.status, body: result.body }))));
+
 
     const afterAdd = await get("/inventory/stock-count", token);
     const addedRow = Array.isArray(afterAdd.body) && afterAdd.body.find((row) => row.product_id === createdProductId);
