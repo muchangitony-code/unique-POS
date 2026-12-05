@@ -107,7 +107,7 @@
     "@types/cors": "^2.8.17",
     "@types/jsonwebtoken": "^9.0.9",
     "@types/qrcode": "^1.5.5",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.28.2"
   },
   "workspaces": [
     "packages/db"
