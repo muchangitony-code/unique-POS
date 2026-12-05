@@ -43,6 +43,8 @@ assert.ok(!productRoutes.includes('const [row] = await db.execute'),
   'Do not destructure the Drizzle PostgreSQL QueryResult as an iterable.');
 assert.ok(productRoutes.includes('Product creation failed') && productRoutes.includes('res.status(409)') && productRoutes.includes('res.status(500)'),
   'Product creation must log failures and return structured 4xx/5xx responses.');
+assert.ok(productRoutes.includes('current.cause ?? current.originalError'),
+  'Product creation must unwrap DrizzleQueryError causes to map PostgreSQL constraint codes.');
 const appSource = read('src/app.ts');
 assert.ok(appSource.includes('Internal server error') && appSource.includes('Unhandled request error'),
   'Global async route errors must be logged and returned as HTTP JSON errors.');
