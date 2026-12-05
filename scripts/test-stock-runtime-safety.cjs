@@ -34,6 +34,18 @@ assert.ok(build.includes('requiredRuntimeRoutes'),
   'The build must assert stock and product-code routes in the generated bundle.');
 
 const sourceEntry = read('src/index.ts');
+const productRoutes = read('src/routes/products.ts');
+assert.ok(productRoutes.includes('const result = await db.execute(sql`SELECT nextval('),
+  'Product code generation must read the PostgreSQL query result object.');
+assert.ok(productRoutes.includes('const row = result.rows[0]'),
+  'Product code generation must extract the sequence value from result.rows[0].');
+assert.ok(!productRoutes.includes('const [row] = await db.execute'),
+  'Do not destructure the Drizzle PostgreSQL QueryResult as an iterable.');
+assert.ok(productRoutes.includes('Product creation failed') && productRoutes.includes('res.status(409)') && productRoutes.includes('res.status(500)'),
+  'Product creation must log failures and return structured 4xx/5xx responses.');
+const appSource = read('src/app.ts');
+assert.ok(appSource.includes('Internal server error') && appSource.includes('Unhandled request error'),
+  'Global async route errors must be logged and returned as HTTP JSON errors.');
 const appEntry = read('app.js');
 assert.ok(!appEntry.includes('mountAdminTestSaleDeleteRuntime')
   && !appEntry.includes('mountUserPermissionsRuntime')
