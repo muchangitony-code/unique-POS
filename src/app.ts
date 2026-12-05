@@ -87,14 +87,18 @@ function conditionalAuth(req: Request, res: Response, next: NextFunction): void 
 app.use(conditionalAuth);
 app.use("/api", router);
 
-// Global error handler: maps thrown errors carrying a `status`/`statusCode`
-// (e.g. BranchScopeError) to that HTTP code; everything else is a 500.
+// Global error handler: map known client errors to 4xx and all unknown failures
+// to a sanitized 500 response. Never let an unhandled async route error drop the
+// HTTP connection or expose SQL/database internals to the client.
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction): void => {
   const e = err as { status?: number; statusCode?: number; message?: string };
-  const status = e?.status ?? e?.statusCode ?? 500;
+  const candidate = Number(e?.status ?? e?.statusCode ?? 500);
+  const status = Number.isInteger(candidate) && candidate >= 400 && candidate <= 599 ? candidate : 500;
   if (status >= 500) logger.error({ err }, "Unhandled request error");
   if (res.headersSent) return;
-  res.status(status).json({ error: e?.message ?? "Internal server error" });
+  res.status(status).json({
+    error: status >= 500 ? "Internal server error" : (e?.message ?? "Request failed"),
+  });
 });
 
 export default app;
