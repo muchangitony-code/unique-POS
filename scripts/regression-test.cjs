@@ -115,6 +115,13 @@ function ok(name, status, check, detail) {
 async function section(title, fn) {
   console.log("\n\u2500\u2500 " + title + " \u2500\u2500");
   try { await fn(); } catch (err) {
+    const causes = err && Array.isArray(err.errors) ? err.errors : [];
+    const diagnostics = [
+      err && err.stack,
+      err && err.cause && err.cause.stack,
+      ...causes.map((cause) => cause && cause.stack),
+    ].filter(Boolean).join("\\n");
+    console.error("[regression-error] " + title + "\\n" + diagnostics);
     ok(title + " (uncaught)", null, false, String(err.message || err));
   }
 }
