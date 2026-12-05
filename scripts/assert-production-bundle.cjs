@@ -10,6 +10,7 @@ const required = [
   'UNIQUEPOS_TYPESCRIPT_BUILD_SOURCE',
   '/inventory/set',
   '/inventory/receive',
+  '/products',
   '/products/generate-barcodes',
   'inventory_product_identifier_seq',
 ];
