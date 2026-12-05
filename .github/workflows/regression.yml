@@ -375,7 +375,7 @@ jobs:
             cat /tmp/uniquepos-server.log || true
             exit 1
           fi
-          grep -n -A 2 "Product creation failed" /tmp/uniquepos-server.log
+          grep -n -A 20 "Product creation failed" /tmp/uniquepos-server.log
 
       - name: Stop server
         if: always()
