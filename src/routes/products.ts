@@ -61,7 +61,10 @@ router.get("/products", requireRole("administrator", "manager", "storekeeper", "
   if (low_stock === "true") formatted = formatted.filter((r) => r.current_stock <= r.min_stock);
   const total = formatted.length;
   const offset = (p - 1) * l;
-  res.json({ data: formatted.slice(offset, offset router.post("/products", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
+  res.json({ data: formatted.slice(offset, offset + l), total, page: p, limit: l });
+});
+
+router.post("/products", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
   try {
   const { product_code, barcode, product_name, description, category_id, brand_id, supplier_id, cost_price, selling_price, vat_rate, current_stock, min_stock, image_url, unit } = req.body;
   if (!String(product_name ?? "").trim()) { res.status(400).json({ error: "Product name is required" }); return; }
@@ -109,7 +112,6 @@ router.get("/products", requireRole("administrator", "manager", "storekeeper", "
     logger.error({ err: error }, "Product creation failed");
     res.status(500).json({ error: "Unable to create product" });
   }
-});openingStock, min: minimumStock }));
 });
 
 export function makeBarcode(productCode: string, productId: number): string {
