@@ -248,10 +248,14 @@ export default function Products() {
       return;
     }
     setRestockBusy(true);
+    const idempotencyKey = restockMode === 'add' ? crypto.randomUUID() : undefined;
     try {
       await customFetch(restockMode === 'add' ? '/inventory/receive' : '/inventory/set', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+        },
         body: JSON.stringify(restockMode === 'add'
           ? { product_id: restockProduct.id, quantity, notes: restockReason || undefined }
           : { product_id: restockProduct.id, quantity, reason: restockReason }),
