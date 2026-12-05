@@ -13,14 +13,14 @@ const runtimeIndex = path.join(root, 'server', 'index.cjs');
 const sourceOverlay = {
   name: 'unique-pos-local-runtime-overlays',
   setup(buildContext) {
-    buildContext.onResolve({ filter: /^\.\/backup$/ }, (args) => {
-      if (!args.importer.includes(path.sep + 'src' + path.sep + 'lib' + path.sep)) return undefined;
-      const local = path.resolve(args.resolveDir, 'backup.local.ts');
+    buildContext.onResolve({ filter: /backup$/ }, (args) => {
+      if (!args.importer.includes(path.sep + 'src' + path.sep)) return undefined;
+      const local = path.resolve(args.resolveDir, args.path) + '.local.ts';
       return fs.existsSync(local) ? { path: local } : undefined;
     });
     buildContext.onResolve({ filter: /objectStorage$/ }, (args) => {
       if (!args.importer.includes(path.sep + 'src' + path.sep)) return undefined;
-      const local = path.resolve(args.resolveDir, 'objectStorage.local.ts');
+      const local = path.resolve(args.resolveDir, args.path) + '.local.ts';
       return fs.existsSync(local) ? { path: local } : undefined;
     });
   },
