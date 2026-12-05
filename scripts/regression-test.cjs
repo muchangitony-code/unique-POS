@@ -85,8 +85,8 @@ function authHeader(token) {
 function get(apiPath, token) {
   return request("GET", BASE + apiPath, null, authHeader(token));
 }
-function post(apiPath, body, token) {
-  return request("POST", BASE + apiPath, body, authHeader(token));
+function post(apiPath, body, token, extraHeaders) {
+  return request("POST", BASE + apiPath, body, Object.assign(authHeader(token), extraHeaders || {}));
 }
 function patch(apiPath, body, token) {
   return request("PATCH", BASE + apiPath, body, authHeader(token));
@@ -213,9 +213,12 @@ async function run() {
 
     const sku = "REG-" + Date.now();
     const create = await post("/products",
-      { product_code: sku, product_name: "Regression Product", selling_price: 100, cost_price: 60 }, token);
+      { product_code: "AUTO", product_name: "Regression Product", selling_price: 100, cost_price: 60 }, token);
     ok("POST /products 201", create.status, create.status === 201, JSON.stringify(create.body));
     createdProductId = create.body && create.body.id;
+    ok("POST /products generates product_code on server", create.status,
+      create.status === 201 && typeof create.body?.product_code === "string" && /^[A-Z0-9]{1,4}-\\d{6}$/.test(create.body.product_code),
+      JSON.stringify(create.body));
 
     if (createdProductId) {
       const byId = await get("/products/" + createdProductId, token);
@@ -234,37 +237,90 @@ async function run() {
     }
   });
 
-  // ── Inventory ─────────────────────────────────────────────────────────────
+  // ── Inventory / canonical stock write + read integration ──────────────────
   await section("Inventory", async () => {
-    const stock = await get("/inventory/stock-count", token);
-    ok("GET /inventory/stock-count 200", stock.status, stock.status === 200);
-    ok("stock-count is array", stock.status, Array.isArray(stock.body));
+    const initial = await get("/inventory/stock-count", token);
+    ok("GET /inventory/stock-count 200", initial.status, initial.status === 200);
+    ok("stock-count is array", initial.status, Array.isArray(initial.body));
 
-    const moves = await get("/inventory/movements?limit=10", token);
-    ok("GET /inventory/movements 200", moves.status, moves.status === 200);
-    ok("movements has data", moves.status, hasData(moves));
-
-    const transfers = await get("/inventory/transfers?limit=10", token);
-    ok("GET /inventory/transfers 200", transfers.status, transfers.status === 200);
-    ok("transfers has data", transfers.status, hasData(transfers));
-
-    if (createdProductId) {
-      const recv = await post("/inventory/receive",
-        { product_id: createdProductId, quantity: 50, reference: "REG-RECV-001", notes: "" }, token);
-      ok("POST /inventory/receive 2xx", recv.status, isOk(recv), JSON.stringify(recv.body));
-
-      const adj = await post("/inventory/adjust",
-        { product_id: createdProductId, quantity: -5, reason: "Regression adjustment", notes: "" }, token);
-      ok("POST /inventory/adjust 2xx", adj.status, isOk(adj), JSON.stringify(adj.body));
-
-      const after = await get("/inventory/stock-count", token);
-      const row = Array.isArray(after.body) && after.body.find(function(r) {
-        return r.product_id === createdProductId;
-      });
-      ok("Stock reflects receive+adjust (45)", after.status,
-        !!(row && Number(row.current_stock) === 45),
-        "current_stock=" + (row && row.current_stock));
+    if (!createdProductId) {
+      ok("Stock write prerequisites", null, false, "product creation failed");
+      return;
     }
+
+    // Invalid quantities must be rejected before either stock or ledger changes.
+    for (const quantity of [0, -1, 1.5, "not-a-number"]) {
+      const invalid = await post("/inventory/receive",
+        { product_id: createdProductId, quantity, notes: "invalid quantity regression" }, token);
+      ok("Reject invalid Add quantity " + String(quantity), invalid.status, invalid.status === 400, JSON.stringify(invalid.body));
+    }
+
+    // Add +N and replay the exact same request concurrently: one movement and one stock increment only.
+    const addHeaders = { "Idempotency-Key": "REG-DOUBLE-SUBMIT-" + Date.now() };
+    const addBody = { product_id: createdProductId, quantity: 10, notes: "Add +N integration test" };
+    const adds = await Promise.all([
+      post("/inventory/receive", addBody, token, addHeaders),
+      post("/inventory/receive", addBody, token, addHeaders),
+    ]);
+    ok("Add +N first submission succeeds", adds[0].status, adds[0].status === 201, JSON.stringify(adds[0].body));
+    ok("Add +N duplicate submission is idempotent", adds[1].status,
+      adds[1].status === 200 && adds[1].body?.id === adds[0].body?.id, JSON.stringify(adds[1].body));
+
+    const afterAdd = await get("/inventory/stock-count", token);
+    const addedRow = Array.isArray(afterAdd.body) && afterAdd.body.find((row) => row.product_id === createdProductId);
+    ok("Add +N changes stock by exactly 10", afterAdd.status,
+      !!(addedRow && Number(addedRow.current_stock) === 10),
+      "current_stock=" + (addedRow && addedRow.current_stock));
+
+    // A different idempotency key is a distinct stock receipt.
+    const secondAdd = await post("/inventory/receive",
+      { product_id: createdProductId, quantity: 5, notes: "Second receipt" }, token,
+      { "Idempotency-Key": "REG-SECOND-ADD-" + Date.now() });
+    ok("Second Add +N succeeds", secondAdd.status, secondAdd.status === 201, JSON.stringify(secondAdd.body));
+
+    // Set is absolute, not additive: 12 means exactly 12 even when current stock is 15.
+    const set = await post("/inventory/set",
+      { product_id: createdProductId, quantity: 12, reason: "Regression physical count" }, token);
+    ok("Set exact quantity succeeds", set.status, set.status === 201, JSON.stringify(set.body));
+
+    const afterSet = await get("/inventory/stock-count", token);
+    const setRow = Array.isArray(afterSet.body) && afterSet.body.find((row) => row.product_id === createdProductId);
+    ok("Set stores the exact requested quantity", afterSet.status,
+      !!(setRow && Number(setRow.current_stock) === 12),
+      "current_stock=" + (setRow && setRow.current_stock));
+
+    const invalidSet = await post("/inventory/set",
+      { product_id: createdProductId, quantity: -1, reason: "invalid regression" }, token);
+    ok("Set rejects negative quantity", invalidSet.status, invalidSet.status === 400, JSON.stringify(invalidSet.body));
+    const missingReason = await post("/inventory/set",
+      { product_id: createdProductId, quantity: 12 }, token);
+    ok("Set requires a reason", missingReason.status, missingReason.status === 400, JSON.stringify(missingReason.body));
+
+    // Movement ledger must contain the two unique receipts and the exact-set adjustment.
+    const moves = await get("/inventory/movements?product_id=" + createdProductId + "&limit=50", token);
+    ok("GET /inventory/movements 200", moves.status, moves.status === 200);
+    const rows = moves.body && Array.isArray(moves.body.data) ? moves.body.data : [];
+    const receiveRows = rows.filter((row) => row.type === "receive");
+    const setRows = rows.filter((row) => row.type === "adjustment" && String(row.reference || "").startsWith("SET-"));
+    ok("Movement ledger records both unique receipts only once", moves.status,
+      receiveRows.length === 2 && receiveRows.some((row) => Number(row.quantity) === 10) && receiveRows.some((row) => Number(row.quantity) === 5),
+      JSON.stringify(receiveRows));
+    ok("Movement ledger records exact-set before/after", moves.status,
+      setRows.length === 1 && Number(setRows[0].quantity_before) === 15 && Number(setRows[0].quantity_after) === 12,
+      JSON.stringify(setRows));
+
+    // Verify the four live read paths against the same built server.
+    const productRead = await get("/products/" + createdProductId, token);
+    ok("Products read path returns canonical stock", productRead.status,
+      productRead.status === 200 && Number(productRead.body?.current_stock) === 12, JSON.stringify(productRead.body));
+    const salesRead = await get("/pos/sales?limit=10", token);
+    ok("Sales read path responds from production router", salesRead.status, salesRead.status === 200, JSON.stringify(salesRead.body).slice(0, 500));
+    ok("Inventory read path returns exact stock", afterSet.status,
+      !!(setRow && Number(setRow.current_stock) === 12));
+    const dashboardRead = await get("/dashboard/stats", token);
+    ok("Dashboard read path responds from production router", dashboardRead.status,
+      dashboardRead.status === 200 && typeof dashboardRead.body?.low_stock_count === "number",
+      JSON.stringify(dashboardRead.body));
   });
 
   // ── Customers ─────────────────────────────────────────────────────────────
