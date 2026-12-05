@@ -254,6 +254,20 @@ async function run() {
       create.status === 201 && typeof create.body?.product_code === "string" && /^[A-Z0-9]{1,4}-\d{6}$/.test(create.body.product_code),
       JSON.stringify(create.body));
 
+    if (create.status === 201 && create.body?.product_code) {
+      const duplicate = await post("/products", {
+        product_code: create.body.product_code,
+        product_name: "Duplicate Product Regression",
+        selling_price: 100,
+        cost_price: 60,
+      }, token);
+      ok("POST /products duplicate code returns structured 409", duplicate.status,
+        duplicate.status === 409 && typeof duplicate.body?.error === "string",
+        JSON.stringify(duplicate.body));
+      const alive = await get("/products?limit=1", token);
+      ok("Server remains available after product-create database error", alive.status, alive.status === 200);
+    }
+
     if (createdProductId) {
       const byId = await get("/products/" + createdProductId, token);
       ok("GET /products/:id 200", byId.status, byId.status === 200);
