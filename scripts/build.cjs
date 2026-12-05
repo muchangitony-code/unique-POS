@@ -18,7 +18,7 @@ const sourceOverlay = {
       const local = path.resolve(args.resolveDir, 'backup.local.ts');
       return fs.existsSync(local) ? { path: local } : undefined;
     });
-    buildContext.onResolve({ filter: /^\.\/objectStorage$/ }, (args) => {
+    buildContext.onResolve({ filter: /objectStorage$/ }, (args) => {
       if (!args.importer.includes(path.sep + 'src' + path.sep)) return undefined;
       const local = path.resolve(args.resolveDir, 'objectStorage.local.ts');
       return fs.existsSync(local) ? { path: local } : undefined;
