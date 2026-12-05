@@ -53,6 +53,15 @@ jobs:
       - name: Build / validate
         run: npm run build
 
+      - name: Verify stock and product-code routes in the exact production bundle
+        run: |
+          test -s server/index.cjs
+          grep -nF 'UNIQUEPOS_TYPESCRIPT_BUILD_SOURCE' server/index.cjs
+          grep -nF '/inventory/set' server/index.cjs
+          grep -nF '/inventory/receive' server/index.cjs
+          grep -nF '/products/generate-barcodes' server/index.cjs
+          grep -nF 'inventory_product_identifier_seq' server/index.cjs
+
       - name: Non-stock quotation regression
         run: node scripts/test-quotation-nonstock-regression.cjs
 
@@ -143,7 +152,7 @@ jobs:
 
       - name: Start server after explicit migration deployment
         run: |
-          node app.js > /tmp/uniquepos-server.log 2>&1 &
+          npm start > /tmp/uniquepos-server.log 2>&1 &
           echo $! > /tmp/server.pid
           READY=0
           for i in $(seq 1 60); do
