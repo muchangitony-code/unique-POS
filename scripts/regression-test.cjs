@@ -266,16 +266,14 @@ async function run() {
         JSON.stringify(duplicate.body));
       const alive = await get("/products?limit=1", token);
       ok("Server remains available after product-create database error", alive.status, alive.status === 200);
-      const invalidReference = await post("/products", {
-        product_code: "REG-BAD-CATEGORY-" + Date.now(),
-        product_name: "Invalid Category Regression",
-        category_id: 2147483647,
+      const invalidInput = await post("/products", {
+        product_code: "REG-MISSING-NAME-" + Date.now(),
         selling_price: 100,
         cost_price: 60,
       }, token);
-      ok("POST /products invalid foreign key returns structured 400", invalidReference.status,
-        invalidReference.status === 400 && typeof invalidReference.body?.error === "string",
-        JSON.stringify(invalidReference.body));
+      ok("POST /products invalid input returns structured 400", invalidInput.status,
+        invalidInput.status === 400 && typeof invalidInput.body?.error === "string",
+        JSON.stringify(invalidInput.body));
     }
 
     if (createdProductId) {
