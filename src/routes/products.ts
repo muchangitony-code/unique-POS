@@ -3,6 +3,7 @@ import { requireRole } from "../lib/permissions";
 import { eq, sql, and, ilike, inArray } from "drizzle-orm";
 import { db, productsTable, categoriesTable, brandsTable, suppliersTable, productStockTable, stockMovementsTable } from "@workspace/db";
 import { logAudit } from "../lib/audit";
+import { logger } from "../lib/logger";
 import { getBranchScope, resolveWriteBranchId } from "../lib/branch-scope";
 import { loadStockMap, getBranchStockRow } from "../lib/stock";
 
@@ -60,10 +61,8 @@ router.get("/products", requireRole("administrator", "manager", "storekeeper", "
   if (low_stock === "true") formatted = formatted.filter((r) => r.current_stock <= r.min_stock);
   const total = formatted.length;
   const offset = (p - 1) * l;
-  res.json({ data: formatted.slice(offset, offset + l), total, page: p, limit: l });
-});
-
-router.post("/products", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
+  res.json({ data: formatted.slice(offset, offset router.post("/products", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
+  try {
   const { product_code, barcode, product_name, description, category_id, brand_id, supplier_id, cost_price, selling_price, vat_rate, current_stock, min_stock, image_url, unit } = req.body;
   if (!String(product_name ?? "").trim()) { res.status(400).json({ error: "Product name is required" }); return; }
   const openingStock = Number(current_stock ?? 0);
@@ -97,6 +96,20 @@ router.post("/products", requireRole("administrator", "manager", "storekeeper"),
   });
   await logAudit(req, { action: "product.created", entityType: "product", entityId: p.id, description: `Created product "${p.productName}" (${p.productCode})`, metadata: { branch_id: branchId, opening_stock: openingStock } });
   res.status(201).json(formatProduct(p, category?.name, undefined, undefined, { current: openingStock, min: minimumStock }));
+  } catch (error) {
+    const dbError = error as { code?: string; message?: string };
+    if (dbError?.code === "23505") {
+      res.status(409).json({ error: "Product code or barcode already exists" });
+      return;
+    }
+    if (dbError?.code === "23503") {
+      res.status(400).json({ error: "Invalid category, brand or supplier reference" });
+      return;
+    }
+    logger.error({ err: error }, "Product creation failed");
+    res.status(500).json({ error: "Unable to create product" });
+  }
+});openingStock, min: minimumStock }));
 });
 
 export function makeBarcode(productCode: string, productId: number): string {
