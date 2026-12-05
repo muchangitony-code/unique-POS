@@ -404,6 +404,20 @@ async function run() {
 
   // ── Documents ───────────────────────────────────────────────────────────────
   await section("Documents", async () => {
+    if (createdProductId && createdCustomerId) {
+      const invoice = await post("/invoices", {
+        customer_id: createdCustomerId,
+        due_date: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        notes: "Regression invoice",
+        status: "draft",
+        items: [{ product_id: createdProductId, description: "Regression Product Updated", quantity: 1, unit_price: 100, discount: 0, vat_rate: 16 }],
+      }, token);
+      ok("POST /invoices 201", invoice.status, invoice.status === 201, JSON.stringify(invoice.body));
+      createdInvoiceId = invoice.body && invoice.body.id;
+    } else {
+      ok("POST /invoices 201", null, false, "missing product or customer prerequisite");
+    }
+
     const documentCases = [
       { name: "receipt", id: createdSaleId, paper: "80mm", expectText: "Regression Product Updated" },
       { name: "invoice", id: createdInvoiceId, paper: "a4", expectText: "Regression Product Updated" },
