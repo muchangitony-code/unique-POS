@@ -2,10 +2,10 @@
 -- src/lib/permissions.ts; this table stores only explicit overrides.
 CREATE TABLE IF NOT EXISTS public.user_permission_overrides (
   id SERIAL PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES public.users(id),
   module TEXT NOT NULL,
   allowed BOOLEAN NOT NULL,
-  updated_by INTEGER REFERENCES public.users(id) ON DELETE SET NULL,
+  updated_by INTEGER REFERENCES public.users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT user_permission_overrides_user_module_key UNIQUE (user_id, module)
