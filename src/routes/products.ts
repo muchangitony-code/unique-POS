@@ -101,6 +101,7 @@ router.post("/products", requireRole("administrator", "manager", "storekeeper"),
   res.status(201).json(formatProduct(p, category?.name, undefined, undefined, { current: openingStock, min: minimumStock }));
   } catch (error) {
     const dbError = error as { code?: string };
+    logger.error({ err: error, databaseCode: dbError?.code }, "Product creation failed");
     if (dbError?.code === "23505") {
       res.status(409).json({ error: "Product code or barcode already exists" });
       return;
@@ -109,7 +110,6 @@ router.post("/products", requireRole("administrator", "manager", "storekeeper"),
       res.status(400).json({ error: "Invalid category, brand or supplier reference" });
       return;
     }
-    logger.error({ err: error }, "Product creation failed");
     res.status(500).json({ error: "Unable to create product" });
   }
 });
