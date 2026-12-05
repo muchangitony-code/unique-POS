@@ -492,7 +492,7 @@ async function run() {
 
     const invVal = await get("/reports/inventory-valuation", token);
     ok("GET /reports/inventory-valuation 200", invVal.status, invVal.status === 200);
-    ok("inventory-valuation is array", invVal.status, Array.isArray(invVal.body));
+    ok("inventory-valuation returns item array", invVal.status, Array.isArray(invVal.body?.items));
 
     const audit = await get("/audit-log?limit=5", token);
     ok("GET /audit-log 200", audit.status, audit.status === 200);
@@ -502,7 +502,7 @@ async function run() {
   await section("Bulk Product Import", async () => {
     const jobs = await get("/products/imports", token);
     ok("GET /products/imports 200", jobs.status, jobs.status === 200);
-    ok("imports list returns data", jobs.status, jobs.status === 200 && hasData(jobs));
+    ok("imports list returns data array", jobs.status, jobs.status === 200 && Array.isArray(jobs.body?.data));
 
     // Inline CSV parse (no multipart needed)
     const csv = "Product Code,Product Name,Selling Price,Cost Price\nREG-IMP-" + Date.now() + ",Import Widget,200,120";
