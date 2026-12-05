@@ -503,7 +503,7 @@ async function run() {
     ok("expenses has data", list.status, hasData(list));
 
     const exp = await post("/expenses",
-      { description: "Regression Expense", amount: 500, payment_method: "cash", category: "Utilities" }, token);
+      { description: "Regression Expense", amount: 500, payment_method: "cash", category: "Utilities", date: new Date().toISOString().slice(0, 10) }, token);
     ok("POST /expenses 201", exp.status, exp.status === 201, JSON.stringify(exp.body));
     if (exp.body && exp.body.id) {
       const byId = await get("/expenses/" + exp.body.id, token);
@@ -514,7 +514,7 @@ async function run() {
   // ── Reports ───────────────────────────────────────────────────────────────
   await section("Reports", async () => {
     const today = new Date().toISOString().slice(0, 10);
-    const summary = await get("/reports/sales-summary?start=" + today + "&end=" + today, token);
+    const summary = await get("/reports/sales-summary?from=" + today + "&to=" + today, token);
     ok("GET /reports/sales-summary 200", summary.status, summary.status === 200);
 
     const invVal = await get("/reports/inventory-valuation", token);
