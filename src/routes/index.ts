@@ -6,6 +6,7 @@ import dashboardRouter from "./dashboard";
 import categoriesRouter from "./categories";
 import brandsRouter from "./brands";
 import productsRouter from "./products";
+import productBulkRouter from "./product-bulk";
 import inventoryRouter from "./inventory";
 import purchasesRouter from "./purchases";
 import customersRouter from "./customers";
@@ -24,6 +25,7 @@ import notificationsRouter from "./notifications";
 import storageRouter from "./storage";
 import branchesRouter from "./branches";
 import securityRouter from "./security";
+import documentsRouter from "./documents";
 
 const router = Router();
 
@@ -54,8 +56,8 @@ router.use("/products",   requireModuleAccess("products"));
 router.use("/inventory",  requireModuleAccess("inventory"));
 router.use("/purchases",  requireModuleAccess("purchases"));
 router.use("/suppliers",  requireModuleAccess("suppliers"));
-router.use("/brands",     requireRole("administrator", "manager", "storekeeper"));
-router.use("/categories", requireRole("administrator", "manager", "storekeeper"));
+router.use("/brands",     requireRole("administrator", "manager", "storekeeper", "sales_cashier"));
+router.use("/categories", requireRole("administrator", "manager", "storekeeper", "sales_cashier"));
 
 // Administrator + Manager + Sales/Cashier
 router.use("/customers",  requireModuleAccess("customers"));
@@ -74,6 +76,7 @@ router.use(backupsRouter);
 router.use(dashboardRouter);
 router.use(categoriesRouter);
 router.use(brandsRouter);
+router.use(productBulkRouter);
 router.use(productsRouter);
 router.use(inventoryRouter);
 router.use(purchasesRouter);
@@ -90,5 +93,6 @@ router.use(reportsRouter);
 // create/update/delete are gated by requireSuperAdmin inside the router.
 router.use(branchesRouter);
 router.use(securityRouter);
+router.use(documentsRouter);
 
 export default router;

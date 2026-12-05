@@ -8,7 +8,6 @@ on:
 
 jobs:
   regression:
-    if: github.event_name == 'push'
     name: Full POS Regression
     runs-on: ubuntu-latest
     permissions:
@@ -35,9 +34,7 @@ jobs:
       SESSION_SECRET: ${{ secrets.SESSION_SECRET || 'ci-test-session-secret-32-chars!!' }}
       MIGRATION_DEPLOY_TOKEN: ci-only-not-a-production-secret-32chars
       MIGRATION_CONFIRMATION: APPLY_MIGRATIONS
-      MIGRATION_ALLOW_DESTRUCTIVE: YES
-      MIGRATION_DESTRUCTIVE_APPROVAL: APPROVE_DESTRUCTIVE_MIGRATION
-      MIGRATION_APPROVED_FILES: 0021_replace_canonical_catalog_with_exact_source.sql,0031_destroy_legacy_inventory_subsystem.sql
+      UNIQUEPOS_DISABLE_INTERNAL_STARTUP_MIGRATIONS: "1"
       UNIQUEPOS_BOOTSTRAP_ADMIN_USERNAME: admin
       UNIQUEPOS_BOOTSTRAP_ADMIN_EMAIL: admin@test.local
       UNIQUEPOS_BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.BOOTSTRAP_ADMIN_PASSWORD || 'TestAdmin123!' }}
@@ -55,6 +52,16 @@ jobs:
 
       - name: Build / validate
         run: npm run build
+
+      - name: Verify stock and product-code routes in the exact production bundle
+        run: |
+          test -s server/index.cjs
+          grep -nF 'UNIQUEPOS_TYPESCRIPT_BUILD_SOURCE' server/index.cjs
+          grep -nF '/inventory/set' server/index.cjs
+          grep -nF '/inventory/receive' server/index.cjs
+          grep -nF '/products' server/index.cjs
+          grep -nF '/products/generate-barcodes' server/index.cjs
+          grep -nF 'inventory_product_identifier_seq' server/index.cjs
 
       - name: Non-stock quotation regression
         run: node scripts/test-quotation-nonstock-regression.cjs
@@ -146,7 +153,7 @@ jobs:
 
       - name: Start server after explicit migration deployment
         run: |
-          node app.js > /tmp/uniquepos-server.log 2>&1 &
+          npm start > /tmp/uniquepos-server.log 2>&1 &
           echo $! > /tmp/server.pid
           READY=0
           for i in $(seq 1 60); do

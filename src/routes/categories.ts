@@ -10,7 +10,7 @@ router.get("/categories", async (_req, res): Promise<void> => {
   res.json(cats.map((c) => ({ id: c.id, name: c.name, description: c.description, created_at: c.createdAt })));
 });
 
-router.post("/categories", async (req, res): Promise<void> => {
+router.post("/categories", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
   const { name, description } = req.body;
   if (!name) { res.status(400).json({ error: "Name required" }); return; }
   const [cat] = await db.insert(categoriesTable).values({ name, description }).returning();
@@ -24,7 +24,7 @@ router.get("/categories/:id", async (req, res): Promise<void> => {
   res.json({ id: cat.id, name: cat.name, description: cat.description, created_at: cat.createdAt });
 });
 
-router.patch("/categories/:id", async (req, res): Promise<void> => {
+router.patch("/categories/:id", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const { name, description } = req.body;
   const [cat] = await db.update(categoriesTable).set({ name, description }).where(eq(categoriesTable.id, id)).returning();
@@ -32,7 +32,7 @@ router.patch("/categories/:id", async (req, res): Promise<void> => {
   res.json({ id: cat.id, name: cat.name, description: cat.description, created_at: cat.createdAt });
 });
 
-router.delete("/categories/:id", async (req, res): Promise<void> => {
+router.delete("/categories/:id", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   await db.delete(categoriesTable).where(eq(categoriesTable.id, id));
   res.sendStatus(204);

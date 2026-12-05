@@ -42,14 +42,33 @@ router.get("/purchases", async (req, res): Promise<void> => {
 
 router.post("/purchases", async (req, res): Promise<void> => {
   const { supplier_id, items, notes, expected_date, branch_id } = req.body;
-  if (!supplier_id || !items?.length) { res.status(400).json({ error: "supplier_id and items required" }); return; }
+  if (!Number.isInteger(Number(supplier_id)) || Number(supplier_id) <= 0 || !Array.isArray(items) || items.length === 0) {
+    res.status(400).json({ error: "A valid supplier_id and at least one item are required" });
+    return;
+  }
+  const normalizedItems = items.map((item: Record<string, unknown>) => ({
+    productId: Number(item.product_id),
+    quantity: Number(item.quantity),
+    unitCost: Number(item.unit_cost ?? item.unit_price),
+  }));
+  if (normalizedItems.some((item) => !Number.isInteger(item.productId) || item.productId <= 0
+    || !Number.isInteger(item.quantity) || item.quantity <= 0
+    || !Number.isFinite(item.unitCost) || item.unitCost < 0)) {
+    res.status(400).json({ error: "Each purchase item requires a valid product, positive whole quantity and non-negative unit cost" });
+    return;
+  }
   const branchId = await resolveWriteBranchId(req, branch_id != null ? Number(branch_id) : undefined);
   const purchaseNumber = `PO-${Date.now()}`;
-  let subtotal = 0;
-  for (const item of items) { subtotal += item.quantity * item.unit_cost; }
-  const [purchase] = await db.insert(purchasesTable).values({ purchaseNumber, branchId, supplierId: supplier_id, subtotal: subtotal.toString(), total: subtotal.toString(), notes, expectedDate: expected_date }).returning();
-  for (const item of items) {
-    await db.insert(purchaseItemsTable).values({ purchaseId: purchase.id, productId: item.product_id, quantity: item.quantity, unitCost: item.unit_cost.toString(), total: (item.quantity * item.unit_cost).toString() });
+  const subtotal = normalizedItems.reduce((sum, item) => sum + item.quantity * item.unitCost, 0);
+  const [purchase] = await db.insert(purchasesTable).values({
+    purchaseNumber, branchId, supplierId: Number(supplier_id),
+    subtotal: subtotal.toString(), total: subtotal.toString(), notes, expectedDate: expected_date,
+  }).returning();
+  for (const item of normalizedItems) {
+    await db.insert(purchaseItemsTable).values({
+      purchaseId: purchase.id, productId: item.productId, quantity: item.quantity,
+      unitCost: item.unitCost.toString(), total: (item.quantity * item.unitCost).toString(),
+    });
   }
   await logAudit(req, { action: "purchase.created", entityType: "purchase", entityId: purchase.id, description: `Created purchase order ${purchaseNumber} — KES ${subtotal.toLocaleString()} (${items.length} item${items.length !== 1 ? "s" : ""})` });
   res.status(201).json(await formatPurchase(purchase));

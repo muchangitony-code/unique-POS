@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   useGetProducts, 
   useCreateProduct, 
@@ -166,6 +166,13 @@ export default function Products() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isGenerating, setIsGenerating] = useState(false);
+  const [restockProduct, setRestockProduct] = useState<Product | null>(null);
+  const [restockMode, setRestockMode] = useState<'add' | 'set'>('add');
+  const [restockQuantity, setRestockQuantity] = useState('1');
+  const [restockReason, setRestockReason] = useState('');
+  const [restockBusy, setRestockBusy] = useState(false);
+  const restockBusyRef = useRef(false);
+  const restockIdempotencyKey = useRef<string | null>(null);
   const [generatedSummary, setGeneratedSummary] = useState<Array<{ id: number; product_code: string; product_name: string; barcode: string }> | null>(null);
 
   const { user } = useAuth();
@@ -185,7 +192,7 @@ export default function Products() {
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema),
     defaultValues: {
-      product_code: '',
+      product_code: 'AUTO',
       product_name: '',
       barcode: '',
       cost_price: 0,
@@ -231,6 +238,47 @@ export default function Products() {
     }
   };
 
+  const submitRestock = async () => {
+    if (!restockProduct || restockBusyRef.current) return;
+    const quantity = Number(restockQuantity);
+    if (!Number.isInteger(quantity) || quantity < (restockMode === 'add' ? 1 : 0)) {
+      toast.error(restockMode === 'add' ? 'Enter a positive whole number to add.' : 'Enter a non-negative whole number.');
+      return;
+    }
+    if (restockMode === 'set' && !restockReason.trim()) {
+      toast.error('A reason is required when setting an exact quantity.');
+      return;
+    }
+    restockBusyRef.current = true;
+    setRestockBusy(true);
+    const idempotencyKey = restockMode === 'add'
+      ? (restockIdempotencyKey.current ?? (restockIdempotencyKey.current = crypto.randomUUID()))
+      : undefined;
+    try {
+      await customFetch(restockMode === 'add' ? '/inventory/receive' : '/inventory/set', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+        },
+        body: JSON.stringify(restockMode === 'add'
+          ? { product_id: restockProduct.id, quantity, notes: restockReason || undefined }
+          : { product_id: restockProduct.id, quantity, reason: restockReason }),
+      });
+      toast.success(restockMode === 'add' ? 'Stock added successfully.' : 'Stock quantity updated.');
+      await queryClient.invalidateQueries();
+      setRestockProduct(null);
+      restockIdempotencyKey.current = null;
+      setRestockQuantity('1');
+      setRestockReason('');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update stock.');
+    } finally {
+      restockBusyRef.current = false;
+      setRestockBusy(false);
+    }
+  };
+
   const handleDelete = (id: number) => {
     if (confirm('Are you sure you want to delete this product?')) {
       deleteProduct.mutate(
@@ -269,7 +317,7 @@ export default function Products() {
   const closeDialog = () => {
     setIsDialogOpen(false);
     setEditingProduct(null);
-    form.reset();
+    form.reset({ product_code: 'AUTO', product_name: '', barcode: '', cost_price: 0, selling_price: 0, vat_rate: 16, current_stock: 0, adjustment_reason: '', min_stock: 5, image_url: '', unit: 'pcs' });
   };
 
   const toggleSelect = (id: number) => {
@@ -409,7 +457,7 @@ export default function Products() {
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>Product Code</FormLabel>
-                          <FormControl><Input {...field} value={editingProduct ? field.value : "Automatic"} readOnly /></FormControl>
+                          <FormControl><Input {...field} value={editingProduct ? field.value : "Automatic (generated on save)"} readOnly /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )}
@@ -610,6 +658,36 @@ export default function Products() {
         </div>
       </div>
 
+      <Dialog open={!!restockProduct} onOpenChange={(open) => { if (!open && !restockBusy) setRestockProduct(null); }}>
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader><DialogTitle>Quick Stock Update</DialogTitle></DialogHeader>
+          {restockProduct && (
+            <div className="space-y-4">
+              <div className="rounded-md bg-muted p-3">
+                <div className="font-medium">{restockProduct.product_name}</div>
+                <div className="text-sm text-muted-foreground">Current stock: {restockProduct.current_stock} {restockProduct.unit}</div>
+              </div>
+              <div className="flex gap-2">
+                <Button type="button" variant={restockMode === 'add' ? 'default' : 'outline'} onClick={() => { restockIdempotencyKey.current = crypto.randomUUID(); setRestockMode('add'); }}>Add stock (+N)</Button>
+                <Button type="button" variant={restockMode === 'set' ? 'default' : 'outline'} onClick={() => { restockIdempotencyKey.current = null; setRestockMode('set'); }}>Set exact quantity</Button>
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium">{restockMode === 'add' ? 'Quantity to add' : 'New total quantity'}</label>
+                <Input type="number" min={restockMode === 'add' ? 1 : 0} step="1" value={restockQuantity} onChange={e => { restockIdempotencyKey.current = crypto.randomUUID(); setRestockQuantity(e.target.value); }} />
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium">{restockMode === 'add' ? 'Reference / note (optional)' : 'Reason (required)'}</label>
+                <Input value={restockReason} onChange={e => { restockIdempotencyKey.current = crypto.randomUUID(); setRestockReason(e.target.value); }} placeholder={restockMode === 'add' ? 'Supplier, LPO or delivery reference' : 'e.g. Physical stock count'} />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => { restockIdempotencyKey.current = null; setRestockProduct(null); }} disabled={restockBusy}>Cancel</Button>
+                <Button type="button" onClick={submitRestock} disabled={restockBusy}>{restockBusy ? 'Saving…' : restockMode === 'add' ? 'Add Stock' : 'Set Quantity'}</Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* Barcode generation summary modal */}
       {generatedSummary && (
         <Dialog open={true} onOpenChange={(open) => { if (!open) setGeneratedSummary(null); }}>
@@ -738,6 +816,7 @@ export default function Products() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
+                        <Button variant="outline" size="sm" onClick={() => { restockIdempotencyKey.current = crypto.randomUUID(); setRestockProduct(product); setRestockMode('add'); setRestockQuantity('1'); setRestockReason(''); }} data-testid={`restock-product-${product.id}`}>Restock</Button>
                         <Button variant="ghost" size="icon" onClick={() => openEditDialog(product)} data-testid={`edit-product-${product.id}`}>
                           <Pencil className="w-4 h-4 text-primary" />
                         </Button>

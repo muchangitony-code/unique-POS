@@ -8,12 +8,15 @@
   },
   "scripts": {
     "start": "node app.js",
-    "build": "node scripts/auto-product-code-ui.cjs && node scripts/quotation-custom-item-ui.cjs && node scripts/product-category-free-entry-ui.cjs && node scripts/pdf-custom-item-display.cjs && node scripts/test-pdf-custom-item-display.cjs && node scripts/verify-quotation-custom-item-ui.cjs && npm run build:frontend && node scripts/build.cjs",
+    "build": "node scripts/test-stock-runtime-safety.cjs && npm run build:db && npm run typecheck:server && node scripts/auto-product-code-ui.cjs && node scripts/quotation-custom-item-ui.cjs && node scripts/product-category-free-entry-ui.cjs && node scripts/pdf-custom-item-display.cjs && node scripts/test-pdf-custom-item-display.cjs && node scripts/verify-quotation-custom-item-ui.cjs && npm run build:frontend && node scripts/build.cjs",
     "build:frontend": "vite build --config vite.config.mjs",
     "thermal-agent": "node tools/thermal-print-agent.cjs",
     "db:migrate": "node scripts/deploy-migrations.cjs",
     "db:migration-audit": "node scripts/migration-safety.cjs",
-    "test:deployment-safety": "node tests/deployment-safety.cjs"
+    "test:deployment-safety": "node tests/deployment-safety.cjs",
+    "build:db": "npm --workspace @workspace/db run build",
+    "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
+    "prestart": "node scripts/assert-production-bundle.cjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -87,12 +90,29 @@
     "vaul": "^1.1.0",
     "wouter": "^3.3.5",
     "write-excel-file": "^4.1.0",
-    "zod": "^3.25.76"
+    "zod": "^3.25.76",
+    "@workspace/db": "file:packages/db",
+    "cors": "^2.8.5",
+    "pino": "^9.6.0",
+    "pino-http": "^10.4.0",
+    "jsonwebtoken": "^9.0.2",
+    "@google-cloud/storage": "^7.17.1",
+    "node-cron": "^4.2.1",
+    "qrcode": "^1.5.4",
+    "express-async-errors": "^3.1.1",
+    "exceljs": "^4.4.0"
   },
   "devDependencies": {
     "@types/node": "^25.3.3",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "typescript": "^5.9.3"
-  }
+    "typescript": "^5.9.3",
+    "@types/cors": "^2.8.17",
+    "@types/jsonwebtoken": "^9.0.9",
+    "@types/qrcode": "^1.5.5",
+    "esbuild": "^0.28.2"
+  },
+  "workspaces": [
+    "packages/db"
+  ]
 }

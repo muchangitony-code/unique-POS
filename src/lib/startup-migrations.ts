@@ -331,8 +331,8 @@ export async function runStartupMigrations(): Promise<void> {
         await client.query(
           `INSERT INTO branches (name, code, is_active) VALUES ('Main Branch', 'MAIN', TRUE) ON CONFLICT (code) DO NOTHING`
         );
-        const { rows } = await client.query<{ id: number }>("SELECT id FROM branches WHERE code = 'MAIN'");
-        const mainId = rows[0]?.id;
+        const { rows } = await client.query("SELECT id FROM branches WHERE code = 'MAIN'");
+        const mainId = Number(rows[0]?.id ?? 0);
         if (!mainId) throw new Error("Failed to resolve Main Branch id during migration");
 
         // 2. Seed the Main Branch's payment/contact fields from company-level
