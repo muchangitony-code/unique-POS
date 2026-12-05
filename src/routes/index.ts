@@ -25,6 +25,7 @@ import notificationsRouter from "./notifications";
 import storageRouter from "./storage";
 import branchesRouter from "./branches";
 import securityRouter from "./security";
+import documentsRouter from "./documents";
 
 const router = Router();
 
@@ -92,5 +93,6 @@ router.use(reportsRouter);
 // create/update/delete are gated by requireSuperAdmin inside the router.
 router.use(branchesRouter);
 router.use(securityRouter);
+router.use(documentsRouter);
 
 export default router;
