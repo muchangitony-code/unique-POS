@@ -372,6 +372,11 @@ async function run() {
       if (createdSaleId) {
         const byId = await get("/pos/sales/" + createdSaleId, token);
         ok("GET /pos/sales/:id 200", byId.status, byId.status === 200);
+        const salesList = await get("/pos/sales?limit=10", token);
+        const salesRows = salesList.body && Array.isArray(salesList.body.data) ? salesList.body.data : [];
+        ok("Sales read path includes newly created sale", salesList.status,
+          salesList.status === 200 && salesRows.some((row) => row.id === createdSaleId),
+          JSON.stringify(salesRows.slice(0, 3)));
       }
     }
   });
