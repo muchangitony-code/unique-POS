@@ -532,7 +532,7 @@ async function run() {
     ok("imports list returns data array", jobs.status, jobs.status === 200 && Array.isArray(jobs.body?.data));
 
     // Upload a real CSV multipart payload using the production import route.
-    const csv = "Product Code,Product Name,Selling Price,Cost Price\\nREG-IMP-" + Date.now() + ",Import Widget,200,120";
+    const csv = "Product Code,Product Name,Selling Price,Cost Price\nREG-IMP-" + Date.now() + ",Import Widget,200,120";
     const boundary = "----UniquePosRegression" + Date.now();
     const multipart = [
       "--" + boundary,
@@ -546,7 +546,7 @@ async function run() {
       csv,
       "--" + boundary + "--",
       "",
-    ].join("\\r\\n");
+    ].join("\r\n");
     const parseRes = await requestRaw(
       "POST",
       BASE + "/products/imports/upload-and-parse",
