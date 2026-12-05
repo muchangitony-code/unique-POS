@@ -56,7 +56,7 @@ async function main() {
   }
 
   const required = [
-    'app.js', 'dist/index.html', 'public/app.js',
+    'app.js', 'scripts/assert-production-bundle.cjs', 'dist/index.html', 'public/app.js',
     'public/live-data-sanity.js', 'public/data-authority-guard.js',
     'server/quotations-v2.cjs', 'server/quotations-v2-ui.cjs',
     'server/pdf/bundle-loader.cjs', 'server/pdf/index.cjs',
@@ -100,7 +100,7 @@ async function main() {
   }
 
   for (const file of [
-    'app.js', 'server/index.cjs', 'server/quotations-v2.cjs',
+    'app.js', 'scripts/assert-production-bundle.cjs', 'server/index.cjs', 'server/quotations-v2.cjs',
     'server/quotations-v2-ui.cjs', 'server/pdf/bundle-loader.cjs',
     'server/pdf/index.cjs', 'server/pdf/a4-renderer.cjs',
     'server/pdf/professional-a4-renderer.cjs', 'server/pdf/receipt.cjs',
