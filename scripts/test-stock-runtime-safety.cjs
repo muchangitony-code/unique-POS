@@ -35,9 +35,13 @@ assert.ok(build.includes('requiredRuntimeRoutes'),
 
 const sourceEntry = read('src/index.ts');
 const appEntry = read('app.js');
-assert.doesNotMatch(appEntry, /mountAdminTestSaleDeleteRuntime|mountUserPermissionsRuntime|mountProductBulkImportRuntime|writeFileSync|runtimeSource\\.replace/,
+assert.ok(!appEntry.includes('mountAdminTestSaleDeleteRuntime')
+  && !appEntry.includes('mountUserPermissionsRuntime')
+  && !appEntry.includes('mountProductBulkImportRuntime')
+  && !appEntry.includes('writeFileSync')
+  && !appEntry.includes('runtimeSource.replace'),
   'The startup loader must not patch or rewrite the generated production bundle.');
-assert.match(appEntry, /require\\(["']\\.\\/server\\/index\\.cjs["']\\)/,
+assert.ok(appEntry.includes('require("./server/index.cjs")'),
   'npm start must load the exact generated server/index.cjs bundle.');
 assert.doesNotMatch(sourceEntry, /runStartupMigrations/,
   'The TypeScript entrypoint must not execute migrations at application startup.');
