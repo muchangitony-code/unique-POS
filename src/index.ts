@@ -1,4 +1,5 @@
-import app from "./app";
+require("express-async-errors");
+const app = require("./app").default;
 import { logger } from "./lib/logger";
 import { startScheduler } from "./lib/scheduler";
 
