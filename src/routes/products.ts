@@ -97,7 +97,7 @@ router.get("/products", requireRole("administrator", "manager", "storekeeper", "
   await logAudit(req, { action: "product.created", entityType: "product", entityId: p.id, description: `Created product "${p.productName}" (${p.productCode})`, metadata: { branch_id: branchId, opening_stock: openingStock } });
   res.status(201).json(formatProduct(p, category?.name, undefined, undefined, { current: openingStock, min: minimumStock }));
   } catch (error) {
-    const dbError = error as { code?: string; message?: string };
+    const dbError = error as { code?: string };
     if (dbError?.code === "23505") {
       res.status(409).json({ error: "Product code or barcode already exists" });
       return;
