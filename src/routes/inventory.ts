@@ -80,7 +80,7 @@ router.get("/inventory/movements", async (req, res): Promise<void> => {
   const movements = await db.select().from(stockMovementsTable).where(where).orderBy(sql`${stockMovementsTable.createdAt} desc`).limit(l).offset(offset);
 
   const productIds = [...new Set(movements.map((m) => m.productId))];
-  const products = productIds.length ? await db.select({ id: productsTable.id, name: productsTable.productName }).from(productsTable).where(sql`${productsTable.id} = ANY(${productIds})`) : [];
+  const products = productIds.length ? await db.select({ id: productsTable.id, name: productsTable.productName }).from(productsTable).where(inArray(productsTable.id, productIds)) : [];
   const productMap = Object.fromEntries(products.map((p) => [p.id, p.name]));
 
   res.json({
