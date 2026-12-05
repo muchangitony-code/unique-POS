@@ -200,8 +200,9 @@ router.patch("/products/:id", requireRole("administrator", "manager", "storekeep
     }
     return { product: p, stock };
   });
-  const stockRow = result.stock ?? await getBranchStockRow(await resolveWriteBranchId(req), id);
-  const stock = { current: Number(stockRow?.currentStock ?? result.stock?.current ?? 0), min: Number(stockRow?.minStock ?? result.stock?.min ?? result.product.minStock) };
+  const stock = result.stock
+    ? { current: Number(result.stock.current), min: Number(result.stock.min) }
+    : { current: Number(result.stockRow?.currentStock ?? 0), min: Number(result.stockRow?.minStock ?? result.product.minStock) };
   const afterSnap = formatProduct(result.product, undefined, undefined, undefined, stock);
   const beforeSnap = formatProduct(before);
   await logAudit(req, {
