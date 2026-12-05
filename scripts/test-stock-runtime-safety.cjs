@@ -24,11 +24,13 @@ assert.match(runtimeLoader, /inventory:\s*'product_stock'/,
 const build = read('scripts/build.cjs');
 assert.doesNotMatch(build, /inventory-v3/i,
   'The build must not require or syntax-check the retired V3 inventory runtime.');
-assert.match(build, /entryPoints: \\[path\\.join\\(root, 'src', 'index\\.ts'\\)\\]/,
+assert.ok(build.includes("entryPoints: [path.join(root, 'src', 'index.ts')]"),
+  'The production backend must be compiled from the TypeScript entrypoint.');
   'The production backend must be compiled from the TypeScript entrypoint.');
 assert.match(build, /outfile: runtimeIndex/,
   'The source build must generate the exact server/index.cjs loaded by app.js.');
-assert.doesNotMatch(build, /build-runtime-patch\\.cjs|patch-pos-product-access\\.cjs/,
+assert.ok(!build.includes('build-runtime-patch.cjs') && !build.includes('patch-pos-product-access.cjs'),
+  'The production build must not hand-patch generated backend bundles.');
   'The production build must not hand-patch generated backend bundles.');
 assert.match(build, /requiredRuntimeRoutes/,
   'The build must assert stock and product-code routes in the generated bundle.');
