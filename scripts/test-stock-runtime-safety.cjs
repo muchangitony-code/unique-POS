@@ -34,6 +34,11 @@ assert.ok(build.includes('requiredRuntimeRoutes'),
   'The build must assert stock and product-code routes in the generated bundle.');
 
 const sourceEntry = read('src/index.ts');
+const appEntry = read('app.js');
+assert.doesNotMatch(appEntry, /mountAdminTestSaleDeleteRuntime|mountUserPermissionsRuntime|mountProductBulkImportRuntime|writeFileSync|runtimeSource\\.replace/,
+  'The startup loader must not patch or rewrite the generated production bundle.');
+assert.match(appEntry, /require\\(["']\\.\\/server\\/index\\.cjs["']\\)/,
+  'npm start must load the exact generated server/index.cjs bundle.');
 assert.doesNotMatch(sourceEntry, /runStartupMigrations/,
   'The TypeScript entrypoint must not execute migrations at application startup.');
 
