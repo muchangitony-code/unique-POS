@@ -300,6 +300,15 @@ jobs:
 
       - name: Run regression tests
         run: node scripts/regression-test.cjs
+      - name: Show product-create database error stack trace
+        if: always()
+        run: |
+          if ! grep -q "Product creation failed" /tmp/uniquepos-server.log; then
+            echo "Expected product-create failure log/stack trace was not emitted."
+            cat /tmp/uniquepos-server.log || true
+            exit 1
+          fi
+          grep -n -A 2 "Product creation failed" /tmp/uniquepos-server.log
 
       - name: Stop server
         if: always()
@@ -311,4 +320,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: regression-report
-          path: /tmp/regression-report.json
+          path: |
+            /tmp/regression-report.json
+            /tmp/uniquepos-server.log
