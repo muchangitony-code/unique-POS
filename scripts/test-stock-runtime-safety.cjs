@@ -43,7 +43,7 @@ assert.doesNotMatch(workflow, /MIGRATION_ALLOW_DESTRUCTIVE|MIGRATION_DESTRUCTIVE
 
 const destructiveMigration = read('migrations/0031_destroy_legacy_inventory_subsystem.sql');
 const productCodeMigration = read('migrations/0033_canonical_product_identifier_sequence.sql');
-assert.match(productCodeMigration, /CREATE SEQUENCE IF NOT EXISTS public\\.inventory_product_identifier_seq/);
+assert.ok(productCodeMigration.includes('CREATE SEQUENCE IF NOT EXISTS public.inventory_product_identifier_seq'));
 assert.doesNotMatch(productCodeMigration, /inventory_products_v2|inventory_stock_v3|inventory_movements_v3/);
 assert.match(destructiveMigration, /DROP TABLE IF EXISTS public\.product_stock CASCADE/i);
 assert.match(destructiveMigration, /DROP TABLE IF EXISTS public\.stock_movements CASCADE/i);
