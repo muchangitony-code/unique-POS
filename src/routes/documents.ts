@@ -66,7 +66,7 @@ async function companyDetails(branchId: number) {
     taxId: branch?.kraPin || settings?.taxNumber || settings?.vatNumber || "",
     website: settings?.website || "",
     tagline: settings?.tagline || "",
-    logoUrl: branch?.logoUrl || settings?.logoUrl || "",
+    logoUrl: branch?.logoUrl || settings?.logoUrl || "/assets/branding/logo.svg",
     stampUrl: settings?.stampUrl || "",
     signatureUrl: settings?.signatureUrl || "",
     documentFooter: settings?.documentFooter || "",
