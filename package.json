@@ -90,13 +90,24 @@
     "wouter": "^3.3.5",
     "write-excel-file": "^4.1.0",
     "zod": "^3.25.76",
-    "@workspace/db": "file:packages/db"
+    "@workspace/db": "file:packages/db",
+    "cors": "^2.8.5",
+    "pino": "^9.6.0",
+    "pino-http": "^10.4.0",
+    "jsonwebtoken": "^9.0.2",
+    "@google-cloud/storage": "^7.17.1",
+    "node-cron": "^4.2.1",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@types/node": "^25.3.3",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "@types/cors": "^2.8.17",
+    "@types/jsonwebtoken": "^9.0.9",
+    "@types/qrcode": "^1.5.5",
+    "esbuild": "^0.25.0"
   },
   "workspaces": [
     "packages/db"
