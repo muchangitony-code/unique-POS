@@ -59,6 +59,7 @@ jobs:
           grep -nF 'UNIQUEPOS_TYPESCRIPT_BUILD_SOURCE' server/index.cjs
           grep -nF '/inventory/set' server/index.cjs
           grep -nF '/inventory/receive' server/index.cjs
+          grep -nF '/products' server/index.cjs
           grep -nF '/products/generate-barcodes' server/index.cjs
           grep -nF 'inventory_product_identifier_seq' server/index.cjs
 
