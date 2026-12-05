@@ -30,8 +30,11 @@ function categoryPrefix(category: string | null | undefined): string {
 }
 
 async function generateProductCode(categoryName: string | null | undefined): Promise<string> {
-  const [row] = await db.execute(sql`SELECT nextval('public.inventory_product_identifier_seq')::BIGINT AS sequence`);
-  const sequence = Number((row as { sequence: number | string }).sequence);
+  const result = await db.execute(sql`SELECT nextval('public.inventory_product_identifier_seq')::BIGINT AS sequence`);
+  const row = result.rows[0] as { sequence: number | string } | undefined;
+  if (!row) throw new Error("Product-code sequence returned no value");
+  const sequence = Number(row.sequence);
+  if (!Number.isSafeInteger(sequence) || sequence <= 0) throw new Error("Product-code sequence returned an invalid value");
   return `${categoryPrefix(categoryName)}-${String(sequence).padStart(6, "0")}`;
 }
 
