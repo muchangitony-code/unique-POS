@@ -100,13 +100,19 @@ router.post("/products", requireRole("administrator", "manager", "storekeeper"),
   await logAudit(req, { action: "product.created", entityType: "product", entityId: p.id, description: `Created product "${p.productName}" (${p.productCode})`, metadata: { branch_id: branchId, opening_stock: openingStock } });
   res.status(201).json(formatProduct(p, category?.name, undefined, undefined, { current: openingStock, min: minimumStock }));
   } catch (error) {
-    const dbError = error as { code?: string };
-    logger.error({ err: error, databaseCode: dbError?.code }, "Product creation failed");
-    if (dbError?.code === "23505") {
+    let databaseCode: string | undefined;
+    let cause: unknown = error;
+    for (let depth = 0; depth < 4 && cause; depth += 1) {
+      const current = cause as { code?: unknown; cause?: unknown; originalError?: unknown };
+      if (typeof current.code === "string") { databaseCode = current.code; break; }
+      cause = current.cause ?? current.originalError;
+    }
+    logger.error({ err: error, databaseCode }, "Product creation failed");
+    if (databaseCode === "23505") {
       res.status(409).json({ error: "Product code or barcode already exists" });
       return;
     }
-    if (dbError?.code === "23503") {
+    if (databaseCode === "23503") {
       res.status(400).json({ error: "Invalid category, brand or supplier reference" });
       return;
     }
