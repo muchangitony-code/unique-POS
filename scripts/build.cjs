@@ -86,6 +86,7 @@ async function main() {
   const requiredRuntimeRoutes = [
     ['/inventory/set', 'exact stock quantity route'],
     ['/inventory/receive', 'add-stock route'],
+    ['/products', 'product create and product-code route'],
     ['/products/generate-barcodes', 'product-code/barcode route'],
     ['inventory_product_identifier_seq', 'server-side product-code sequence'],
   ];
