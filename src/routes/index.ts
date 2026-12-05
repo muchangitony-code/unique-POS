@@ -56,7 +56,7 @@ router.use("/products",   requireModuleAccess("products"));
 router.use("/inventory",  requireModuleAccess("inventory"));
 router.use("/purchases",  requireModuleAccess("purchases"));
 router.use("/suppliers",  requireModuleAccess("suppliers"));
-router.use("/brands",     requireRole("administrator", "manager", "storekeeper"));
+router.use("/brands",     requireRole("administrator", "manager", "storekeeper", "sales_cashier"));
 router.use("/categories", requireRole("administrator", "manager", "storekeeper", "sales_cashier"));
 
 // Administrator + Manager + Sales/Cashier
