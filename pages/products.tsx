@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   useGetProducts, 
   useCreateProduct, 
@@ -171,6 +171,8 @@ export default function Products() {
   const [restockQuantity, setRestockQuantity] = useState('1');
   const [restockReason, setRestockReason] = useState('');
   const [restockBusy, setRestockBusy] = useState(false);
+  const restockBusyRef = useRef(false);
+  const restockIdempotencyKey = useRef<string | null>(null);
   const [generatedSummary, setGeneratedSummary] = useState<Array<{ id: number; product_code: string; product_name: string; barcode: string }> | null>(null);
 
   const { user } = useAuth();
@@ -237,7 +239,7 @@ export default function Products() {
   };
 
   const submitRestock = async () => {
-    if (!restockProduct) return;
+    if (!restockProduct || restockBusyRef.current) return;
     const quantity = Number(restockQuantity);
     if (!Number.isInteger(quantity) || quantity < (restockMode === 'add' ? 1 : 0)) {
       toast.error(restockMode === 'add' ? 'Enter a positive whole number to add.' : 'Enter a non-negative whole number.');
@@ -247,8 +249,11 @@ export default function Products() {
       toast.error('A reason is required when setting an exact quantity.');
       return;
     }
+    restockBusyRef.current = true;
     setRestockBusy(true);
-    const idempotencyKey = restockMode === 'add' ? crypto.randomUUID() : undefined;
+    const idempotencyKey = restockMode === 'add'
+      ? (restockIdempotencyKey.current ?? (restockIdempotencyKey.current = crypto.randomUUID()))
+      : undefined;
     try {
       await customFetch(restockMode === 'add' ? '/inventory/receive' : '/inventory/set', {
         method: 'POST',
@@ -263,11 +268,13 @@ export default function Products() {
       toast.success(restockMode === 'add' ? 'Stock added successfully.' : 'Stock quantity updated.');
       await queryClient.invalidateQueries();
       setRestockProduct(null);
+      restockIdempotencyKey.current = null;
       setRestockQuantity('1');
       setRestockReason('');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not update stock.');
     } finally {
+      restockBusyRef.current = false;
       setRestockBusy(false);
     }
   };
@@ -661,19 +668,19 @@ export default function Products() {
                 <div className="text-sm text-muted-foreground">Current stock: {restockProduct.current_stock} {restockProduct.unit}</div>
               </div>
               <div className="flex gap-2">
-                <Button type="button" variant={restockMode === 'add' ? 'default' : 'outline'} onClick={() => setRestockMode('add')}>Add stock (+N)</Button>
-                <Button type="button" variant={restockMode === 'set' ? 'default' : 'outline'} onClick={() => setRestockMode('set')}>Set exact quantity</Button>
+                <Button type="button" variant={restockMode === 'add' ? 'default' : 'outline'} onClick={() => { restockIdempotencyKey.current = crypto.randomUUID(); setRestockMode('add'); }}>Add stock (+N)</Button>
+                <Button type="button" variant={restockMode === 'set' ? 'default' : 'outline'} onClick={() => { restockIdempotencyKey.current = null; setRestockMode('set'); }}>Set exact quantity</Button>
               </div>
               <div className="space-y-1">
                 <label className="text-sm font-medium">{restockMode === 'add' ? 'Quantity to add' : 'New total quantity'}</label>
-                <Input type="number" min={restockMode === 'add' ? 1 : 0} step="1" value={restockQuantity} onChange={e => setRestockQuantity(e.target.value)} />
+                <Input type="number" min={restockMode === 'add' ? 1 : 0} step="1" value={restockQuantity} onChange={e => { restockIdempotencyKey.current = crypto.randomUUID(); setRestockQuantity(e.target.value); }} />
               </div>
               <div className="space-y-1">
                 <label className="text-sm font-medium">{restockMode === 'add' ? 'Reference / note (optional)' : 'Reason (required)'}</label>
-                <Input value={restockReason} onChange={e => setRestockReason(e.target.value)} placeholder={restockMode === 'add' ? 'Supplier, LPO or delivery reference' : 'e.g. Physical stock count'} />
+                <Input value={restockReason} onChange={e => { restockIdempotencyKey.current = crypto.randomUUID(); setRestockReason(e.target.value); }} placeholder={restockMode === 'add' ? 'Supplier, LPO or delivery reference' : 'e.g. Physical stock count'} />
               </div>
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setRestockProduct(null)} disabled={restockBusy}>Cancel</Button>
+                <Button type="button" variant="outline" onClick={() => { restockIdempotencyKey.current = null; setRestockProduct(null); }} disabled={restockBusy}>Cancel</Button>
                 <Button type="button" onClick={submitRestock} disabled={restockBusy}>{restockBusy ? 'Saving…' : restockMode === 'add' ? 'Add Stock' : 'Set Quantity'}</Button>
               </div>
             </div>
@@ -809,7 +816,7 @@ export default function Products() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button variant="outline" size="sm" onClick={() => { setRestockProduct(product); setRestockMode('add'); setRestockQuantity('1'); setRestockReason(''); }} data-testid={`restock-product-${product.id}`}>Restock</Button>
+                        <Button variant="outline" size="sm" onClick={() => { restockIdempotencyKey.current = crypto.randomUUID(); setRestockProduct(product); setRestockMode('add'); setRestockQuantity('1'); setRestockReason(''); }} data-testid={`restock-product-${product.id}`}>Restock</Button>
                         <Button variant="ghost" size="icon" onClick={() => openEditDialog(product)} data-testid={`edit-product-${product.id}`}>
                           <Pencil className="w-4 h-4 text-primary" />
                         </Button>
