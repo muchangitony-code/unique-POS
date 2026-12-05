@@ -15,7 +15,8 @@
     "db:migration-audit": "node scripts/migration-safety.cjs",
     "test:deployment-safety": "node tests/deployment-safety.cjs",
     "build:db": "npm --workspace @workspace/db run build",
-    "typecheck:server": "tsc --noEmit -p tsconfig.server.json"
+    "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
+    "prestart": "node scripts/assert-production-bundle.cjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
