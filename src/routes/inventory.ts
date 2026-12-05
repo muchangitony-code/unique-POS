@@ -95,23 +95,39 @@ router.post("/inventory/receive", requireRole("administrator", "manager", "store
   const productId = Number(req.body.product_id);
   const quantity = Number(req.body.quantity);
   const { notes, reference } = req.body;
+  const idempotencyKey = String(req.get("Idempotency-Key") || reference || "").trim();
+  if (idempotencyKey.length > 120) { res.status(400).json({ error: "Idempotency-Key must be at most 120 characters" }); return; }
   if (!Number.isInteger(productId) || productId <= 0) { res.status(400).json({ error: "Select a valid product" }); return; }
   if (!Number.isInteger(quantity) || quantity <= 0) { res.status(400).json({ error: "Quantity to add must be a positive whole number" }); return; }
   const [product] = await db.select().from(productsTable).where(eq(productsTable.id, productId));
   if (!product) { res.status(404).json({ error: "Product not found" }); return; }
   const branchId = await resolveWriteBranchId(req);
-  const movement = await db.transaction(async (tx) => {
+  const movementReference = idempotencyKey ? `ADD-${idempotencyKey}` : (reference || `REC-${Date.now()}`);
+  const outcome = await db.transaction(async (tx) => {
+    if (idempotencyKey) {
+      // Serialize retries with the same key before checking the movement ledger.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`stock-receive:${branchId}:${productId}:${idempotencyKey}`}))`);
+      const [existing] = await tx.select().from(stockMovementsTable).where(and(
+        eq(stockMovementsTable.branchId, branchId),
+        eq(stockMovementsTable.productId, productId),
+        eq(stockMovementsTable.type, "receive"),
+        eq(stockMovementsTable.reference, movementReference),
+      )).limit(1);
+      if (existing) return { movement: existing, duplicate: true };
+    }
     const result = await applyStockDelta(branchId, productId, quantity, {}, tx);
     if (!result.ok) throw new Error("Unable to apply stock receipt");
     const [created] = await tx.insert(stockMovementsTable).values({
       branchId, productId, type: "receive", quantity,
       quantityBefore: result.before, quantityAfter: result.after,
-      reference: reference || `REC-${Date.now()}`, notes: notes || null,
+      reference: movementReference, notes: notes || null,
     }).returning();
-    return created;
+    return { movement: created, duplicate: false };
   });
-  await logAudit(req, { action: "stock.received", entityType: "product", entityId: productId, description: `Received ${quantity} units of "${product.productName}" — stock ${movement.quantityBefore} → ${movement.quantityAfter}`, metadata: { branch_id: branchId, reference: reference || null } });
-  res.status(201).json(formatMovement(movement, product.productName));
+  if (!outcome.duplicate) {
+    await logAudit(req, { action: "stock.received", entityType: "product", entityId: productId, description: `Received ${quantity} units of "${product.productName}" — stock ${outcome.movement.quantityBefore} → ${outcome.movement.quantityAfter}`, metadata: { branch_id: branchId, reference: movementReference } });
+  }
+  res.status(outcome.duplicate ? 200 : 201).json(formatMovement(outcome.movement, product.productName));
 });
 /** Set an exact on-hand quantity for the active branch, with a complete audit movement. */
 router.post("/inventory/set", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
