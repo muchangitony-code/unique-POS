@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import {
   db,
   salesTable, saleItemsTable,
@@ -100,7 +100,7 @@ async function itemRows(items: Array<{ productId: number; description?: string |
 async function loadDocument(kind: DocumentKind, id: number) {
   if (kind === "receipt") {
     const [sale] = await db.select().from(salesTable).where(eq(salesTable.id, id));
-    if (!sale || !isBranchInScope({ user: { role: "super_admin" } } as never, sale.branchId)) return null;
+    if (!sale) return null;
     const items = await db.select().from(saleItemsTable).where(eq(saleItemsTable.saleId, id));
     const doc: DocumentPayload = {
       number: sale.receiptNumber,
