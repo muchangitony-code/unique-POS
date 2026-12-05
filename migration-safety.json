@@ -34,5 +34,8 @@
   },
   "0031_destroy_legacy_inventory_subsystem.sql": {
     "action": "retired"
+  },
+  "0030_auto_product_identifiers.sql": {
+    "action": "retired"
   }
 }
