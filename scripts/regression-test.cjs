@@ -50,6 +50,33 @@ function request(method, url, body, headers) {
   });
 }
 
+function requestRaw(method, url, body, headers) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    const lib = parsed.protocol === "https:" ? https : http;
+    const payload = Buffer.isBuffer(body) ? body : Buffer.from(String(body || ""));
+    const req = lib.request({
+      hostname: parsed.hostname,
+      port: parsed.port,
+      path: parsed.pathname + parsed.search,
+      method,
+      headers: Object.assign({ "Content-Length": payload.length }, headers || {}),
+    }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString();
+        let json = null;
+        try { json = JSON.parse(text); } catch { json = { _raw: text }; }
+        resolve({ status: res.statusCode, body: json });
+      });
+    });
+    req.on("error", reject);
+    req.write(payload);
+    req.end();
+  });
+}
+
 function requestBinary(method, url, headers) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
@@ -504,17 +531,30 @@ async function run() {
     ok("GET /products/imports 200", jobs.status, jobs.status === 200);
     ok("imports list returns data array", jobs.status, jobs.status === 200 && Array.isArray(jobs.body?.data));
 
-    // Inline CSV parse (no multipart needed)
-    const csv = "Product Code,Product Name,Selling Price,Cost Price\nREG-IMP-" + Date.now() + ",Import Widget,200,120";
-    const parseRes = await request(
+    // Upload a real CSV multipart payload using the production import route.
+    const csv = "Product Code,Product Name,Selling Price,Cost Price\\nREG-IMP-" + Date.now() + ",Import Widget,200,120";
+    const boundary = "----UniquePosRegression" + Date.now();
+    const multipart = [
+      "--" + boundary,
+      'Content-Disposition: form-data; name="source_type"',
+      "",
+      "csv",
+      "--" + boundary,
+      'Content-Disposition: form-data; name="file"; filename="products.csv"',
+      "Content-Type: text/csv",
+      "",
+      csv,
+      "--" + boundary + "--",
+      "",
+    ].join("\\r\\n");
+    const parseRes = await requestRaw(
       "POST",
-      BASE + "/products/imports/parse",
-      { source_type: "csv", content: csv },
-      Object.assign({ "Content-Type": "application/json" }, authHeader(token))
+      BASE + "/products/imports/upload-and-parse",
+      multipart,
+      Object.assign({ "Content-Type": "multipart/form-data; boundary=" + boundary }, authHeader(token))
     );
-    ok("POST /products/imports/parse 2xx", parseRes.status, isOk(parseRes),
+    ok("POST /products/imports/upload-and-parse 2xx", parseRes.status, isOk(parseRes),
       "status=" + parseRes.status + " body=" + JSON.stringify(parseRes.body));
-
     const jobId = parseRes.body && (parseRes.body.job_id || (parseRes.body.job && parseRes.body.job.id));
     if (jobId) {
       const jobRes = await get("/products/imports/" + jobId, token);
@@ -549,13 +589,9 @@ async function run() {
     const pdf = await get("/products/export.pdf", token);
     ok("GET /products/export.pdf 2xx", pdf.status, isOk(pdf), "status=" + pdf.status);
 
-    const csvTpl = await get("/products/imports/templates/csv", token);
-    ok("GET /products/imports/templates/csv 2xx", csvTpl.status, isOk(csvTpl),
+    const csvTpl = await get("/products/imports/template", token);
+    ok("GET /products/imports/template 2xx", csvTpl.status, isOk(csvTpl),
       "status=" + csvTpl.status);
-
-    const xlsxTpl = await get("/products/imports/templates/xlsx", token);
-    ok("GET /products/imports/templates/xlsx 2xx", xlsxTpl.status, isOk(xlsxTpl),
-      "status=" + xlsxTpl.status);
 
     // Barcode label PDF (empty ids → 400 is acceptable)
     const labels = await get("/products/barcode-labels.pdf?ids=", token);
