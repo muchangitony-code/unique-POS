@@ -156,6 +156,11 @@ async function section(title, fn) {
 async function run() {
   let token = null;
   let createdProductId = null;
+  let createdCategoryId = null;
+  let renamedCategoryId = null;
+  let mergeTargetCategoryId = null;
+  const typedCategoryName = "Regression Typed Category " + Date.now();
+  const editedCategoryName = "Regression Edited Category " + Date.now();
   let createdCustomerId = null;
   let createdSupplierId = null;
   let createdSaleId = null;
@@ -223,6 +228,26 @@ async function run() {
     ok("GET /categories 200", cats.status, cats.status === 200);
     ok("categories is array", cats.status, Array.isArray(cats.body));
 
+    const manualCategoryName = "Regression Manual Category " + Date.now();
+    const newCategory = await post("/categories", { name: manualCategoryName, description: "Category CRUD regression" }, token);
+    ok("POST /categories creates a manual category", newCategory.status,
+      newCategory.status === 201 && newCategory.body?.name === manualCategoryName,
+      JSON.stringify(newCategory.body));
+    createdCategoryId = newCategory.body?.id || null;
+    if (createdCategoryId) {
+      const renamedName = "Regression Renamed Category " + Date.now();
+      const renamed = await patch("/categories/" + createdCategoryId, { name: renamedName }, token);
+      ok("PATCH /categories/:id renames a category", renamed.status,
+        renamed.status === 200 && renamed.body?.name === renamedName, JSON.stringify(renamed.body));
+      renamedCategoryId = renamed.body?.id || createdCategoryId;
+      const duplicateName = await post("/categories", { name: renamedName }, token);
+      ok("POST /categories rejects case-insensitive duplicates", duplicateName.status,
+        duplicateName.status === 409, JSON.stringify(duplicateName.body));
+    }
+    const mergeTarget = await post("/categories", { name: "Regression Merge Target " + Date.now() }, token);
+    ok("POST /categories creates merge target", mergeTarget.status, mergeTarget.status === 201, JSON.stringify(mergeTarget.body));
+    mergeTargetCategoryId = mergeTarget.body?.id || null;
+
     const brands = await get("/brands", token);
     ok("GET /brands 200", brands.status, brands.status === 200);
     ok("brands is array", brands.status, Array.isArray(brands.body));
@@ -247,11 +272,14 @@ async function run() {
 
     const sku = "REG-" + Date.now();
     const create = await post("/products",
-      { product_code: "AUTO", product_name: "Regression Product", selling_price: 100, cost_price: 60 }, token);
+      { product_code: "AUTO", product_name: "Regression Product", category_name: typedCategoryName, selling_price: 100, cost_price: 60 }, token);
     ok("POST /products 201", create.status, create.status === 201, JSON.stringify(create.body));
     createdProductId = create.body && create.body.id;
     ok("POST /products generates product_code on server", create.status,
       create.status === 201 && typeof create.body?.product_code === "string" && /^[A-Z0-9]{1,4}-\d{6}$/.test(create.body.product_code),
+      JSON.stringify(create.body));
+    ok("POST /products creates a category from typed category_name", create.status,
+      create.status === 201 && create.body?.category_name === typedCategoryName && Number(create.body?.category_id) > 0,
       JSON.stringify(create.body));
 
     if (create.status === 201 && create.body?.product_code) {
@@ -283,6 +311,26 @@ async function run() {
       const upd = await patch("/products/" + createdProductId,
         { product_name: "Regression Product Updated" }, token);
       ok("PATCH /products/:id 200", upd.status, upd.status === 200);
+
+      const typedEdit = await patch("/products/" + createdProductId, { category_name: editedCategoryName }, token);
+      ok("PATCH /products/:id creates and assigns a typed category", typedEdit.status,
+        typedEdit.status === 200 && typedEdit.body?.category_name === editedCategoryName && Number(typedEdit.body?.category_id) > 0,
+        JSON.stringify(typedEdit.body));
+
+      if (renamedCategoryId && mergeTargetCategoryId) {
+        const assignSource = await patch("/products/" + createdProductId, { category_id: renamedCategoryId }, token);
+        ok("PATCH /products/:id assigns an existing category", assignSource.status,
+          assignSource.status === 200 && Number(assignSource.body?.category_id) === Number(renamedCategoryId),
+          JSON.stringify(assignSource.body));
+        const merged = await post("/categories/" + renamedCategoryId + "/merge", { target_category_id: mergeTargetCategoryId }, token);
+        ok("POST /categories/:id/merge reassigns products", merged.status,
+          merged.status === 200 && Number(merged.body?.products_moved) >= 1,
+          JSON.stringify(merged.body));
+        const afterMerge = await get("/products/" + createdProductId, token);
+        ok("Merged product retains target category", afterMerge.status,
+          afterMerge.status === 200 && Number(afterMerge.body?.category_id) === Number(mergeTargetCategoryId),
+          JSON.stringify(afterMerge.body));
+      }
 
       const search = await get("/products?search=Regression+Product", token);
       ok("Product search returns results", search.status,
