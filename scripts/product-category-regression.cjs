@@ -102,7 +102,7 @@ for (const required of ['RAILWAY_ENVIRONMENT_NAME !== "staging"', 'UNIQUEPOS_STA
   if (!stagingMigrationBootstrap.includes(required)) failures.push("Staging migration bootstrap missing safety gate: " + required);
 }
 
-for (const required of ["0033_canonical_product_identifier_sequence.sql", "BEGIN", "COMMIT", "to_regclass('public.inventory_product_identifier_seq')", "no product rows were modified"]) {
+for (const required of ["0033_canonical_product_identifier_sequence.sql", "BEGIN", "COMMIT", "to_regclass('public.inventory_product_identifier_seq')", "no product rows were modified", "INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING"]) {
   if (!identifierMigrationRunner.includes(required)) failures.push("Product identifier migration runner missing safety assertion: " + required);
 }
 const identifierMigrationSql = fs.readFileSync(path.join(__dirname, "..", "migrations", "0033_canonical_product_identifier_sequence.sql"), "utf8");
