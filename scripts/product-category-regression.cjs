@@ -97,6 +97,11 @@ for (const [label, source, fragment] of [
 
 
 const identifierMigrationRunner = fs.readFileSync(path.join(__dirname, "apply-product-identifier-sequence.cjs"), "utf8");
+const stagingMigrationBootstrap = fs.readFileSync(path.join(__dirname, "prepare-staging-migrations.cjs"), "utf8");
+for (const required of ['RAILWAY_ENVIRONMENT_NAME !== "staging"', 'UNIQUEPOS_STAGING_MIGRATION_BOOTSTRAP !== "YES"', "schema_migrations", "deploy-migrations.cjs"]) {
+  if (!stagingMigrationBootstrap.includes(required)) failures.push("Staging migration bootstrap missing safety gate: " + required);
+}
+
 for (const required of ["0033_canonical_product_identifier_sequence.sql", "BEGIN", "COMMIT", "to_regclass('public.inventory_product_identifier_seq')", "no product rows were modified"]) {
   if (!identifierMigrationRunner.includes(required)) failures.push("Product identifier migration runner missing safety assertion: " + required);
 }
