@@ -89,6 +89,13 @@ for (const [label, source, fragment] of [
   if (!source.includes(fragment)) failures.push("Missing " + label);
 }
 
+
+const identifierMigrationRunner = fs.readFileSync(path.join(__dirname, "apply-product-identifier-sequence.cjs"), "utf8");
+for (const required of ["0033_canonical_product_identifier_sequence.sql", "BEGIN", "COMMIT", "to_regclass('public.inventory_product_identifier_seq')", "no product rows were modified"]) {
+  if (!identifierMigrationRunner.includes(required)) failures.push("Product identifier migration runner missing safety assertion: " + required);
+}
+if (/DROP\\s+SEQUENCE|DROP\\s+TABLE|TRUNCATE|DELETE\\s+FROM/i.test(identifierMigrationRunner)) failures.push("Product identifier migration runner contains destructive SQL.");
+
 if (failures.length) {
   console.error("Product category regression checks FAILED:");
   failures.forEach((failure) => console.error(`- ${failure}`));
