@@ -35,6 +35,60 @@ if (!/classifyMigration\(migrationSql\)/.test(migrationEngine) || !/requireBacku
 const backupScript = read('scripts/backup-before-migration.cjs');
 if (!/pg_restore/.test(backupScript) || !/archiveValidated: true/.test(backupScript)) throw new Error('Pre-migration backup must validate the custom-format archive before approving it.');
 
+
+const productIdentifierMigration = read('migrations/0033_canonical_product_identifier_sequence.sql');
+if (!/CREATE SEQUENCE IF NOT EXISTS public\\.inventory_product_identifier_seq/i.test(productIdentifierMigration)) throw new Error('Product identifier sequence creation must be idempotent.');
+if (!/regexp_match\\(product_code, '\\(\\[0-9\\]\\+\\)\\(path.resolve(__dirname, '..', 'migrations'));
+const knownRetired = [
+  '0021_replace_canonical_catalog_with_exact_source.sql',
+  '0023_production_catalog_clean_slate.sql',
+  '0023_production_catalog_wipe.sql',
+  '0023_production_clean_slate_catalog.sql',
+  '0028_initialize_clean_inventory_catalog.sql',
+  '0031_destroy_legacy_inventory_subsystem.sql'
+];
+for (const name of knownRetired) {
+  const row = scanned.find((item) => item.name === name);
+  if (!row) throw new Error(`Known destructive migration missing from scan: ${name}`);
+  if (!row.destructive) throw new Error(`Known destructive migration was not classified as destructive: ${name}`);
+  if (policy[name]?.action !== 'retired') throw new Error(`Known historical destructive migration is not marked retired: ${name}`);
+}
+
+const unknownDestructive = scanned.filter((row) => row.destructive && !policy[row.name]);
+console.log(JSON.stringify({
+  checkedMigrations: scanned.length,
+  knownRetired,
+  unknownDestructive: unknownDestructive.map((row) => ({ name: row.name, findings: row.findings }))
+}, null, 2));
+console.log('Deployment safety regression checks passed.');
+\\)/i.test(productIdentifierMigration)) throw new Error('Product identifier migration must inspect existing numeric product-code suffixes.');
+if (!/FROM public\\.products[\\s\\S]*WHERE product_code ~ '\\[0-9\\]\\+\\(path.resolve(__dirname, '..', 'migrations'));
+const knownRetired = [
+  '0021_replace_canonical_catalog_with_exact_source.sql',
+  '0023_production_catalog_clean_slate.sql',
+  '0023_production_catalog_wipe.sql',
+  '0023_production_clean_slate_catalog.sql',
+  '0028_initialize_clean_inventory_catalog.sql',
+  '0031_destroy_legacy_inventory_subsystem.sql'
+];
+for (const name of knownRetired) {
+  const row = scanned.find((item) => item.name === name);
+  if (!row) throw new Error(`Known destructive migration missing from scan: ${name}`);
+  if (!row.destructive) throw new Error(`Known destructive migration was not classified as destructive: ${name}`);
+  if (policy[name]?.action !== 'retired') throw new Error(`Known historical destructive migration is not marked retired: ${name}`);
+}
+
+const unknownDestructive = scanned.filter((row) => row.destructive && !policy[row.name]);
+console.log(JSON.stringify({
+  checkedMigrations: scanned.length,
+  knownRetired,
+  unknownDestructive: unknownDestructive.map((row) => ({ name: row.name, findings: row.findings }))
+}, null, 2));
+console.log('Deployment safety regression checks passed.');
+/i.test(productIdentifierMigration)) throw new Error('Product identifier migration must calculate the existing product-code high-water mark.');
+if (!/setval\\([\\s\\S]*inventory_product_identifier_seq[\\s\\S]*max_existing_code IS NOT NULL/i.test(productIdentifierMigration)) throw new Error('Product identifier sequence must be initialized above existing product codes before generation.');
+if (/DROP\\s+SEQUENCE|TRUNCATE|DELETE\\s+FROM|DROP\\s+TABLE/i.test(productIdentifierMigration)) throw new Error('Product identifier migration must not delete or reset existing data.');
+
 const scanned = scanMigrations(path.resolve(__dirname, '..', 'migrations'));
 const knownRetired = [
   '0021_replace_canonical_catalog_with_exact_source.sql',
