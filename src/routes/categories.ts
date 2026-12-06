@@ -28,7 +28,7 @@ router.post("/categories", requireRole("administrator", "manager", "storekeeper"
     if (existing) throw Object.assign(new Error("A category with this name already exists"), { statusCode: 409 });
     return tx.insert(categoriesTable).values({ name, description }).returning();
   }).catch((error) => {
-    if ((error as { statusCode?: number }).statusCode === 409) { res.status(409).json({ error: error.message }); return []; }
+    if ((error as { statusCode?: number }).statusCode === 409) { res.status(409).json({ error: (error as Error).message }); return []; }
     throw error;
   });
   if (!cat) return;
@@ -56,7 +56,7 @@ router.patch("/categories/:id", requireRole("administrator", "manager", "storeke
       const [existing] = await tx.select().from(categoriesTable).where(sql`lower(${categoriesTable.name}) = lower(${name}) AND ${categoriesTable.id} <> ${id}`).limit(1);
       if (existing) throw Object.assign(new Error("A category with this name already exists"), { statusCode: 409 });
     }
-    const update: Record<string, unknown> = {};
+    const update: { name?: string; description?: string | null } = {};
     if (name !== undefined) update.name = name;
     if (description !== undefined) update.description = description;
     if (!Object.keys(update).length) return tx.select().from(categoriesTable).where(eq(categoriesTable.id, id));
@@ -79,7 +79,7 @@ router.post("/categories/:id/merge", requireRole("administrator", "manager", "st
   const result = await db.transaction(async (tx) => {
     const [source] = await tx.select().from(categoriesTable).where(eq(categoriesTable.id, sourceId)).for("update");
     if (!source) throw Object.assign(new Error("Source category not found"), { statusCode: 404 });
-    let target;
+    let target: typeof categoriesTable.$inferSelect | undefined;
     if (targetId != null) {
       [target] = await tx.select().from(categoriesTable).where(eq(categoriesTable.id, targetId)).for("update");
     } else {
@@ -94,7 +94,7 @@ router.post("/categories/:id/merge", requireRole("administrator", "manager", "st
     return { source: source.name, target: target.name, products_moved: moved.length };
   }).catch((error) => {
     const status = (error as { statusCode?: number }).statusCode;
-    if (status) { res.status(status).json({ error: error.message }); return null; }
+    if (status) { res.status(status).json({ error: (error as Error).message }); return null; }
     throw error;
   });
   if (result) res.json(result);
