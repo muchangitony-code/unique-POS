@@ -217,7 +217,6 @@ export default function Products() {
       toast.error('Enter a reason when correcting the stock quantity.');
       return;
     }
-    const payload: ProductFormValues = { ...data };
     const typedCategory = String(payload.category_name || '').trim();
     if (typedCategory) {
       payload.category_name = typedCategory;
