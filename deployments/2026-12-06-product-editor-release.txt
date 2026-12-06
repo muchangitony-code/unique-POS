@@ -1,0 +1,4 @@
+Unique POS production release marker
+Release commit before marker: afdb5e3b74702931bd640913414fa663b377ca28
+Scope: server-generated product identifiers; product create/edit; manual category create/rename/merge; inventory add and exact-quantity workflows.
+Database change: additive canonical product identifier sequence, applied by the production pre-deploy command.
