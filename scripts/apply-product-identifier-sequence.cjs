@@ -22,6 +22,17 @@ async function main() {
     await client.query(migrationSql);
     const sequence = await client.query("SELECT to_regclass('public.inventory_product_identifier_seq') IS NOT NULL AS exists");
     if (!sequence.rows[0]?.exists) throw new Error("Product identifier sequence was not created.");
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(
+      "INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING",
+      ["0033_canonical_product_identifier_sequence.sql"]
+    );
     await client.query("COMMIT");
     console.log("[product-identifier-migration] PASS: canonical sequence exists and was initialized from existing product codes; no product rows were modified.");
   } catch (error) {
