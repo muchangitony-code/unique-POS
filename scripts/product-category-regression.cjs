@@ -70,6 +70,25 @@ for (const requiredFragment of [
   if (!sql.includes(requiredFragment)) failures.push(`Missing migration safety feature: ${requiredFragment}`);
 }
 
+
+const categoryRoutes = fs.readFileSync(path.join(__dirname, "..", "src", "routes", "categories.ts"), "utf8");
+const productRoutes = fs.readFileSync(path.join(__dirname, "..", "src", "routes", "products.ts"), "utf8");
+const categoryUi = fs.readFileSync(path.join(__dirname, "..", "scripts", "product-category-free-entry-ui.cjs"), "utf8");
+const appUi = fs.readFileSync(path.join(__dirname, "..", "public", "app.js"), "utf8");
+for (const [label, source, fragment] of [
+  ["category create endpoint", categoryRoutes, 'router.post("/categories"'],
+  ["category edit endpoint", categoryRoutes, 'router.patch("/categories/:id"'],
+  ["category merge endpoint", categoryRoutes, 'router.post("/categories/:id/merge"'],
+  ["safe product reassignment on category merge", categoryRoutes, "tx.update(productsTable).set({ categoryId: target.id })"],
+  ["typed category create on product", productRoutes, "requestedCategoryName"],
+  ["typed category edit on product", productRoutes, "category_name !== undefined"],
+  ["category input submits backend field", categoryUi, 'name="category_name"'],
+  ["category suggestion targets free-entry input", appUi, 'getElementById("productCategoryInput")'],
+  ["quick-create category updates free-entry input", appUi, "getElementById('productCategoryInput')"]
+]) {
+  if (!source.includes(fragment)) failures.push("Missing " + label);
+}
+
 if (failures.length) {
   console.error("Product category regression checks FAILED:");
   failures.forEach((failure) => console.error(`- ${failure}`));
