@@ -53,8 +53,19 @@ function parseAndValidateDatabaseUrl(contextLabel) {
 }
 
 function railwaySsl(databaseUrl) {
-  const isLocal = databaseUrl && /localhost|127\.0\.0\.1|::1/.test(databaseUrl);
-  return isLocal ? false : { rejectUnauthorized: false };
+  if (!databaseUrl) return false;
+  let host = "";
+  try {
+    host = new URL(databaseUrl).hostname.toLowerCase();
+  } catch {
+    throw new Error("DATABASE_URL is not a valid URL");
+  }
+  const isLocal = /^(localhost|127\\.0\\.0\\.1|::1)$/.test(host);
+  const isRailwayPrivate = host.endsWith(".railway.internal");
+  // Railway private-network Postgres endpoints do not accept TLS. Match the
+  // application's PGSSL default (off) for internal traffic; retain TLS for
+  // public/external database endpoints.
+  return isLocal || isRailwayPrivate ? false : { rejectUnauthorized: false };
 }
 
 module.exports = {
