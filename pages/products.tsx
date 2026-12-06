@@ -199,6 +199,8 @@ export default function Products() {
       product_code: 'AUTO',
       product_name: '',
       barcode: '',
+      category_id: undefined,
+      category_name: '',
       cost_price: 0,
       selling_price: 0,
       vat_rate: 16,
