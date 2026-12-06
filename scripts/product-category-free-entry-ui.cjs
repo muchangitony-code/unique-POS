@@ -22,7 +22,7 @@ if (!source.includes('const categoryValue = product ? firstText(product.category
   );
 }
 
-const replacement = `'<label><span>Category</span><input id="productCategoryInput" name="category" list="productCategoryOptions" value="' + escapeAttr(categoryValue) + '" placeholder="Type a category or choose existing" autocomplete="off" required /><datalist id="productCategoryOptions">' + categories.map(function(item) { return '<option value="' + escapeAttr(firstText(item.name, 'Category')) + '"></option>'; }).join('') + '</datalist><small class="field-hint">Type a new category if it is not in the list; it will be created automatically.</small></label>'`;
+const replacement = `'<label><span>Category</span><input id="productCategoryInput" name="category_name" list="productCategoryOptions" value="' + escapeAttr(categoryValue) + '" placeholder="Type a category or choose existing" autocomplete="off" required /><datalist id="productCategoryOptions">' + categories.map(function(item) { return '<option value="' + escapeAttr(firstText(item.name, 'Category')) + '"></option>'; }).join('') + '</datalist><small class="field-hint">Type a new category if it is not in the list; it will be created automatically.</small></label>'`;
 
 source = source.replace(categoryPattern, replacement);
 fs.writeFileSync(file, source);
