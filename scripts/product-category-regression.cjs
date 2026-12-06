@@ -70,6 +70,44 @@ for (const requiredFragment of [
   if (!sql.includes(requiredFragment)) failures.push(`Missing migration safety feature: ${requiredFragment}`);
 }
 
+
+const categoryRoutes = fs.readFileSync(path.join(__dirname, "..", "src", "routes", "categories.ts"), "utf8");
+const productRoutes = fs.readFileSync(path.join(__dirname, "..", "src", "routes", "products.ts"), "utf8");
+const categoryUi = fs.readFileSync(path.join(__dirname, "..", "scripts", "product-category-free-entry-ui.cjs"), "utf8");
+const appUi = fs.readFileSync(path.join(__dirname, "..", "public", "app.js"), "utf8");
+const reactProductsUi = fs.readFileSync(path.join(__dirname, "..", "pages", "products.tsx"), "utf8");
+for (const [label, source, fragment] of [
+  ["category create endpoint", categoryRoutes, 'router.post("/categories"'],
+  ["category edit endpoint", categoryRoutes, 'router.patch("/categories/:id"'],
+  ["category merge endpoint", categoryRoutes, 'router.post("/categories/:id/merge"'],
+  ["safe product reassignment on category merge", categoryRoutes, "tx.update(productsTable).set({ categoryId: target.id })"],
+  ["typed category create on product", productRoutes, "requestedCategoryName"],
+  ["typed category edit on product", productRoutes, "category_name !== undefined"],
+  ["category input submits backend field", categoryUi, 'name="category_name"'],
+  ["category suggestion targets free-entry input", appUi, 'getElementById("productCategoryInput")'],
+  ["quick-create category updates free-entry input", appUi, "getElementById('productCategoryInput')"],
+  ["React product form supports typed categories", reactProductsUi, 'name="category_name"'],
+  ["React product form can select existing categories", reactProductsUi, 'name="category_id"'],
+  ["React product screen has category management", reactProductsUi, "Manage Product Categories"],
+  ["React product screen can create categories", reactProductsUi, "Add Category"],
+  ["React product screen can edit categories", reactProductsUi, "Edit Name"]
+]) {
+  if (!source.includes(fragment)) failures.push("Missing " + label);
+}
+
+
+const identifierMigrationRunner = fs.readFileSync(path.join(__dirname, "apply-product-identifier-sequence.cjs"), "utf8");
+const stagingMigrationBootstrap = fs.readFileSync(path.join(__dirname, "prepare-staging-migrations.cjs"), "utf8");
+for (const required of ['RAILWAY_ENVIRONMENT_NAME !== "staging"', 'UNIQUEPOS_STAGING_MIGRATION_BOOTSTRAP !== "YES"', "schema_migrations", "deploy-migrations.cjs"]) {
+  if (!stagingMigrationBootstrap.includes(required)) failures.push("Staging migration bootstrap missing safety gate: " + required);
+}
+
+for (const required of ["0033_canonical_product_identifier_sequence.sql", "BEGIN", "COMMIT", "to_regclass('public.inventory_product_identifier_seq')", "no product rows were modified", "INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING"]) {
+  if (!identifierMigrationRunner.includes(required)) failures.push("Product identifier migration runner missing safety assertion: " + required);
+}
+const identifierMigrationSql = fs.readFileSync(path.join(__dirname, "..", "migrations", "0033_canonical_product_identifier_sequence.sql"), "utf8");
+if (/DROP\s+SEQUENCE|DROP\s+TABLE|TRUNCATE|DELETE\s+FROM/i.test(identifierMigrationSql)) failures.push("Product identifier migration contains destructive SQL.");
+
 if (failures.length) {
   console.error("Product category regression checks FAILED:");
   failures.forEach((failure) => console.error(`- ${failure}`));

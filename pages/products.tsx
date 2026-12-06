@@ -53,6 +53,7 @@ const productSchema = z.object({
   product_name: z.string().min(1, 'Product name is required'),
   barcode: z.string().optional(),
   category_id: z.coerce.number().optional(),
+  category_name: z.string().optional(),
   brand_id: z.coerce.number().optional(),
   supplier_id: z.coerce.number().optional(),
   cost_price: z.coerce.number().min(0),
@@ -174,6 +175,9 @@ export default function Products() {
   const restockBusyRef = useRef(false);
   const restockIdempotencyKey = useRef<string | null>(null);
   const [generatedSummary, setGeneratedSummary] = useState<Array<{ id: number; product_code: string; product_name: string; barcode: string }> | null>(null);
+  const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categoryBusy, setCategoryBusy] = useState(false);
 
   const { user } = useAuth();
   const isAdmin = getTier(user?.role) === 'administrator';
@@ -195,6 +199,8 @@ export default function Products() {
       product_code: 'AUTO',
       product_name: '',
       barcode: '',
+      category_id: undefined,
+      category_name: '',
       cost_price: 0,
       selling_price: 0,
       vat_rate: 16,
@@ -211,9 +217,16 @@ export default function Products() {
       toast.error('Enter a reason when correcting the stock quantity.');
       return;
     }
+    const typedCategory = String(payload.category_name || '').trim();
+    if (typedCategory) {
+      payload.category_name = typedCategory;
+      payload.category_id = undefined;
+    } else {
+      payload.category_name = undefined;
+    }
     if (editingProduct) {
       updateProduct.mutate(
-        { id: editingProduct.id, data },
+        { id: editingProduct.id, data: payload },
         {
           onSuccess: () => {
             toast.success('Product updated successfully');
@@ -225,7 +238,7 @@ export default function Products() {
       );
     } else {
       createProduct.mutate(
-        { data },
+        { data: payload },
         {
           onSuccess: () => {
             toast.success('Product created successfully');
@@ -279,6 +292,46 @@ export default function Products() {
     }
   };
 
+  const createCategory = async () => {
+    const name = newCategoryName.trim();
+    if (!name || categoryBusy) return;
+    setCategoryBusy(true);
+    try {
+      await customFetch('/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      setNewCategoryName('');
+      await queryClient.invalidateQueries();
+      toast.success('Category created.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not create category.');
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
+
+  const renameCategory = async (category: { id: number; name: string }) => {
+    const name = window.prompt('Edit category name:', category.name);
+    if (name === null) return;
+    if (!name.trim()) { toast.error('Category name is required.'); return; }
+    setCategoryBusy(true);
+    try {
+      await customFetch('/categories/' + encodeURIComponent(String(category.id)), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      await queryClient.invalidateQueries();
+      toast.success('Category updated.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update category.');
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
+
   const handleDelete = (id: number) => {
     if (confirm('Are you sure you want to delete this product?')) {
       deleteProduct.mutate(
@@ -300,6 +353,7 @@ export default function Products() {
       product_name: product.product_name,
       barcode: product.barcode || '',
       category_id: product.category_id || undefined,
+      category_name: '',
       brand_id: product.brand_id || undefined,
       supplier_id: product.supplier_id || undefined,
       cost_price: product.cost_price,
@@ -317,7 +371,7 @@ export default function Products() {
   const closeDialog = () => {
     setIsDialogOpen(false);
     setEditingProduct(null);
-    form.reset({ product_code: 'AUTO', product_name: '', barcode: '', cost_price: 0, selling_price: 0, vat_rate: 16, current_stock: 0, adjustment_reason: '', min_stock: 5, image_url: '', unit: 'pcs' });
+    form.reset({ product_code: 'AUTO', product_name: '', barcode: '', category_id: undefined, category_name: '', cost_price: 0, selling_price: 0, vat_rate: 16, current_stock: 0, adjustment_reason: '', min_stock: 5, image_url: '', unit: 'pcs' });
   };
 
   const toggleSelect = (id: number) => {
@@ -425,6 +479,9 @@ export default function Products() {
             </Button>
           )}
 
+          <Button type="button" variant="outline" onClick={() => setCategoryManagerOpen(true)} data-testid="button-manage-categories">
+            <Wand2 className="mr-2 h-4 w-4" /> Manage Categories
+          </Button>
           <Dialog open={isDialogOpen} onOpenChange={(open) => !open && closeDialog()}>
             <DialogTrigger asChild>
               <Button onClick={() => setIsDialogOpen(true)} data-testid="button-add-product">
@@ -501,11 +558,11 @@ export default function Products() {
                       name="category_id"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Category</FormLabel>
-                          <Select onValueChange={field.onChange} value={field.value?.toString()}>
+                          <FormLabel>Existing Category</FormLabel>
+                          <Select onValueChange={(value) => { field.onChange(value); form.setValue('category_name', ''); }} value={field.value?.toString()}>
                             <FormControl>
                               <SelectTrigger>
-                                <SelectValue placeholder="Select category" />
+                                <SelectValue placeholder="Select existing category" />
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
@@ -514,6 +571,30 @@ export default function Products() {
                               ))}
                             </SelectContent>
                           </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="category_name"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Or Type a New Category</FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              list="product-category-options"
+                              placeholder="Type a new category name"
+                              onChange={(event) => {
+                                field.onChange(event);
+                                if (event.target.value.trim()) form.setValue('category_id', undefined);
+                              }}
+                            />
+                          </FormControl>
+                          <datalist id="product-category-options">
+                            {categories?.map(c => <option key={c.id} value={c.name} />)}
+                          </datalist>
                           <FormMessage />
                         </FormItem>
                       )}
@@ -657,6 +738,32 @@ export default function Products() {
           </Dialog>
         </div>
       </div>
+
+      <Dialog open={categoryManagerOpen} onOpenChange={setCategoryManagerOpen}>
+        <DialogContent className="sm:max-w-[560px]">
+          <DialogHeader><DialogTitle>Manage Product Categories</DialogTitle></DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">Create a category or edit an existing category name. Products already assigned to a renamed category remain assigned.</p>
+            <div className="flex gap-2">
+              <Input
+                value={newCategoryName}
+                onChange={(event) => setNewCategoryName(event.target.value)}
+                placeholder="New category name"
+                onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void createCategory(); } }}
+              />
+              <Button type="button" onClick={() => void createCategory()} disabled={categoryBusy || !newCategoryName.trim()}>Add Category</Button>
+            </div>
+            <div className="max-h-[360px] overflow-y-auto divide-y rounded-md border">
+              {categories?.length ? categories.map(category => (
+                <div key={category.id} className="flex items-center justify-between gap-3 p-3">
+                  <span className="font-medium">{category.name}</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void renameCategory(category)} disabled={categoryBusy}>Edit Name</Button>
+                </div>
+              )) : <p className="p-4 text-sm text-muted-foreground">No categories have been created yet.</p>}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!restockProduct} onOpenChange={(open) => { if (!open && !restockBusy) setRestockProduct(null); }}>
         <DialogContent className="sm:max-w-[440px]">
