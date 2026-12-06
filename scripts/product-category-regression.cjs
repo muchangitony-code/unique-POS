@@ -75,6 +75,7 @@ const categoryRoutes = fs.readFileSync(path.join(__dirname, "..", "src", "routes
 const productRoutes = fs.readFileSync(path.join(__dirname, "..", "src", "routes", "products.ts"), "utf8");
 const categoryUi = fs.readFileSync(path.join(__dirname, "..", "scripts", "product-category-free-entry-ui.cjs"), "utf8");
 const appUi = fs.readFileSync(path.join(__dirname, "..", "public", "app.js"), "utf8");
+const reactProductsUi = fs.readFileSync(path.join(__dirname, "..", "pages", "products.tsx"), "utf8");
 for (const [label, source, fragment] of [
   ["category create endpoint", categoryRoutes, 'router.post("/categories"'],
   ["category edit endpoint", categoryRoutes, 'router.patch("/categories/:id"'],
@@ -84,7 +85,12 @@ for (const [label, source, fragment] of [
   ["typed category edit on product", productRoutes, "category_name !== undefined"],
   ["category input submits backend field", categoryUi, 'name="category_name"'],
   ["category suggestion targets free-entry input", appUi, 'getElementById("productCategoryInput")'],
-  ["quick-create category updates free-entry input", appUi, "getElementById('productCategoryInput')"]
+  ["quick-create category updates free-entry input", appUi, "getElementById('productCategoryInput')"],
+  ["React product form supports typed categories", reactProductsUi, 'name="category_name"'],
+  ["React product form can select existing categories", reactProductsUi, 'name="category_id"'],
+  ["React product screen has category management", reactProductsUi, "Manage Product Categories"],
+  ["React product screen can create categories", reactProductsUi, "Add Category"],
+  ["React product screen can edit categories", reactProductsUi, "Edit Name"]
 ]) {
   if (!source.includes(fragment)) failures.push("Missing " + label);
 }
