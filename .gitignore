@@ -5,3 +5,4 @@ storage/
 build/
 index.runtime.cjs
 *.map
+server/index.cjs

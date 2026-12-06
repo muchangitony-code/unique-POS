@@ -22,7 +22,12 @@ if (!packageJson.scripts['db:migration-audit']) throw new Error('db:migration-au
 const stagingWorkflow = read('.github/workflows/pos-regression.yml');
 const buildScript = read('scripts/build.cjs');
 if (!/UNIQUEPOS_DISABLE_INTERNAL_STARTUP_MIGRATIONS:\s*["']?1/.test(stagingWorkflow)) throw new Error('Staging startup safety proof must disable internal startup migrations.');
-if (!/UNIQUEPOS_DISABLE_INTERNAL_STARTUP_MIGRATIONS === ["']1["']/.test(buildScript)) throw new Error('Build must honor the controlled startup-migration safety flag.');
+if (!buildScript.includes("entryPoints: [path.join(root, 'src', 'index.ts')]")) throw new Error('Production backend must be built from the TypeScript entrypoint.');
+if (!/outfile: runtimeIndex/.test(buildScript)) throw new Error('Production backend build must write the bundle consumed by app.js.');
+if (buildScript.includes('build-runtime-patch.cjs') || buildScript.includes('patch-pos-product-access.cjs')) throw new Error('Build must not hand-patch generated backend bundles.');
+if (!/UNIQUEPOS_TYPESCRIPT_BUILD_SOURCE/.test(buildScript)) throw new Error('Generated backend must carry its TypeScript source marker.');
+const sourceEntry = read('src/index.ts');
+if (/runStartupMigrations/.test(sourceEntry)) throw new Error('TypeScript entrypoint must not execute startup migrations.');
 if (!/require\(["']\.\/server\/index\.cjs["']\)/.test(app)) throw new Error('Application entrypoint must load the production runtime bundle.');
 if (!/MIGRATION_DEPLOY_TOKEN/.test(directRunner) || !/MIGRATION_CONFIRMATION/.test(directRunner)) throw new Error('Direct migration runner is not credential-gated.');
 if (!/policy\[file\]\?\.action === 'retired'/.test(migrationEngine) || !/Destructive migration blocked/.test(migrationEngine)) throw new Error('Migration engine must block retired migrations and require backup-backed destructive approval.');
@@ -30,13 +35,31 @@ if (!/classifyMigration\(migrationSql\)/.test(migrationEngine) || !/requireBacku
 const backupScript = read('scripts/backup-before-migration.cjs');
 if (!/pg_restore/.test(backupScript) || !/archiveValidated: true/.test(backupScript)) throw new Error('Pre-migration backup must validate the custom-format archive before approving it.');
 
+
+const productIdentifierMigration = read('migrations/0033_canonical_product_identifier_sequence.sql');
+for (const required of [
+  'CREATE SEQUENCE IF NOT EXISTS public.inventory_product_identifier_seq',
+  "regexp_match(product_code, '([0-9]+)$')",
+  'FROM public.products',
+  "WHERE product_code ~ '[0-9]+$'",
+  'setval(',
+  'max_existing_code IS NOT NULL'
+]) {
+  if (!productIdentifierMigration.includes(required)) {
+    throw new Error('Product identifier migration is missing collision-safety logic: ' + required);
+  }
+}
+if (['DROP SEQUENCE', 'TRUNCATE', 'DELETE FROM', 'DROP TABLE'].some((token) => productIdentifierMigration.toUpperCase().includes(token))) {
+  throw new Error('Product identifier migration must not delete or reset existing data.');
+}
 const scanned = scanMigrations(path.resolve(__dirname, '..', 'migrations'));
 const knownRetired = [
   '0021_replace_canonical_catalog_with_exact_source.sql',
   '0023_production_catalog_clean_slate.sql',
   '0023_production_catalog_wipe.sql',
   '0023_production_clean_slate_catalog.sql',
-  '0028_initialize_clean_inventory_catalog.sql'
+  '0028_initialize_clean_inventory_catalog.sql',
+  '0031_destroy_legacy_inventory_subsystem.sql'
 ];
 for (const name of knownRetired) {
   const row = scanned.find((item) => item.name === name);

@@ -1,8 +1,9 @@
 import { Router, type IRouter } from "express";
 import { requireRole } from "../lib/permissions";
-import { eq, sql, and, ilike } from "drizzle-orm";
+import { eq, sql, and, ilike, inArray } from "drizzle-orm";
 import { db, productsTable, categoriesTable, brandsTable, suppliersTable, productStockTable, stockMovementsTable } from "@workspace/db";
 import { logAudit } from "../lib/audit";
+import { logger } from "../lib/logger";
 import { getBranchScope, resolveWriteBranchId } from "../lib/branch-scope";
 import { loadStockMap, getBranchStockRow } from "../lib/stock";
 
@@ -30,8 +31,11 @@ function categoryPrefix(category: string | null | undefined): string {
 }
 
 async function generateProductCode(categoryName: string | null | undefined): Promise<string> {
-  const [row] = await db.execute(sql`SELECT nextval('public.inventory_product_identifier_seq')::BIGINT AS sequence`);
-  const sequence = Number((row as { sequence: number | string }).sequence);
+  const result = await db.execute(sql`SELECT nextval('public.inventory_product_identifier_seq')::BIGINT AS sequence`);
+  const row = result.rows[0] as { sequence: number | string } | undefined;
+  if (!row) throw new Error("Product-code sequence returned no value");
+  const sequence = Number(row.sequence);
+  if (!Number.isSafeInteger(sequence) || sequence <= 0) throw new Error("Product-code sequence returned an invalid value");
   return `${categoryPrefix(categoryName)}-${String(sequence).padStart(6, "0")}`;
 }
 
@@ -61,6 +65,7 @@ router.get("/products", requireRole("administrator", "manager", "storekeeper", "
 });
 
 router.post("/products", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
+  try {
   const { product_code, barcode, product_name, description, category_id, brand_id, supplier_id, cost_price, selling_price, vat_rate, current_stock, min_stock, image_url, unit } = req.body;
   if (!String(product_name ?? "").trim()) { res.status(400).json({ error: "Product name is required" }); return; }
   const openingStock = Number(current_stock ?? 0);
@@ -94,6 +99,25 @@ router.post("/products", requireRole("administrator", "manager", "storekeeper"),
   });
   await logAudit(req, { action: "product.created", entityType: "product", entityId: p.id, description: `Created product "${p.productName}" (${p.productCode})`, metadata: { branch_id: branchId, opening_stock: openingStock } });
   res.status(201).json(formatProduct(p, category?.name, undefined, undefined, { current: openingStock, min: minimumStock }));
+  } catch (error) {
+    let databaseCode: string | undefined;
+    let cause: unknown = error;
+    for (let depth = 0; depth < 4 && cause; depth += 1) {
+      const current = cause as { code?: unknown; cause?: unknown; originalError?: unknown };
+      if (typeof current.code === "string") { databaseCode = current.code; break; }
+      cause = current.cause ?? current.originalError;
+    }
+    logger.error({ err: error, databaseCode }, "Product creation failed");
+    if (databaseCode === "23505") {
+      res.status(409).json({ error: "Product code or barcode already exists" });
+      return;
+    }
+    if (databaseCode === "23503") {
+      res.status(400).json({ error: "Invalid category, brand or supplier reference" });
+      return;
+    }
+    res.status(500).json({ error: "Unable to create product" });
+  }
 });
 
 export function makeBarcode(productCode: string, productId: number): string {
@@ -135,6 +159,103 @@ router.get("/products/barcode/:barcode", requireRole("administrator", "manager",
   res.json(formatProduct(p, undefined, undefined, undefined, stockFor(map, p)));
 });
 
+async function productExportRows(req: Parameters<typeof getBranchScope>[0]) {
+  const products = await db.select().from(productsTable).orderBy(productsTable.productName);
+  const scope = getBranchScope(req);
+  const stockMap = await loadStockMap({ branchId: scope.branchId, all: scope.mode === "all" });
+  return products.map((product) => {
+    const stock = stockFor(stockMap, product);
+    return {
+      product_code: product.productCode || "",
+      barcode: product.barcode || "",
+      product_name: product.productName,
+      description: product.description || "",
+      cost_price: Number(product.costPrice),
+      selling_price: Number(product.sellingPrice),
+      vat_rate: Number(product.vatRate),
+      current_stock: stock.current,
+      min_stock: stock.min,
+      unit: product.unit || "",
+    };
+  });
+}
+
+router.get("/products/export.xlsx", async (req, res): Promise<void> => {
+  const rows = await productExportRows(req);
+  const ExcelJS = require("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Products");
+  sheet.columns = [
+    { header: "Product Code", key: "product_code", width: 20 },
+    { header: "Barcode", key: "barcode", width: 20 },
+    { header: "Product Name", key: "product_name", width: 36 },
+    { header: "Description", key: "description", width: 40 },
+    { header: "Cost Price", key: "cost_price", width: 14 },
+    { header: "Selling Price", key: "selling_price", width: 14 },
+    { header: "VAT Rate", key: "vat_rate", width: 12 },
+    { header: "Current Stock", key: "current_stock", width: 14 },
+    { header: "Minimum Stock", key: "min_stock", width: 14 },
+    { header: "Unit", key: "unit", width: 12 },
+  ];
+  rows.forEach((row) => sheet.addRow(row));
+  const buffer = await workbook.xlsx.writeBuffer();
+  res.status(200).type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    .set("Content-Disposition", 'attachment; filename="products.xlsx"').send(Buffer.from(buffer));
+});
+
+router.get("/products/export.pdf", async (req, res): Promise<void> => {
+  const rows = await productExportRows(req);
+  const PDFDocument = require("pdfkit");
+  const pdf = new PDFDocument({ size: "A4", margin: 36 });
+  const chunks: Buffer[] = [];
+  const finished = new Promise<Buffer>((resolve, reject) => {
+    pdf.on("data", (chunk: Buffer) => chunks.push(chunk));
+    pdf.on("end", () => resolve(Buffer.concat(chunks)));
+    pdf.on("error", reject);
+  });
+  pdf.fontSize(18).text("Product Catalogue", { align: "center" });
+  pdf.moveDown();
+  pdf.fontSize(9);
+  for (const row of rows) {
+    pdf.text(row.product_code + " | " + row.product_name + " | Stock: " + row.current_stock
+      + " | Selling: KES " + row.selling_price);
+    if (pdf.y > 740) pdf.addPage();
+  }
+  pdf.end();
+  const buffer = await finished;
+  res.status(200).type("application/pdf")
+    .set("Content-Disposition", 'attachment; filename="products.pdf"').send(buffer);
+});
+
+router.get("/products/barcode-labels.pdf", async (req, res): Promise<void> => {
+  const ids = String(req.query.ids || "").split(",").map((value) => Number(value.trim()))
+    .filter((value) => Number.isInteger(value) && value > 0);
+  if (!ids.length) { res.status(400).json({ error: "Provide one or more product ids" }); return; }
+  const products = await db.select().from(productsTable).where(inArray(productsTable.id, ids));
+  if (products.length !== ids.length) { res.status(404).json({ error: "One or more products were not found" }); return; }
+  const bwipjs = require("bwip-js");
+  const PDFDocument = require("pdfkit");
+  const pdf = new PDFDocument({ size: "A4", margin: 30 });
+  const chunks: Buffer[] = [];
+  const finished = new Promise<Buffer>((resolve, reject) => {
+    pdf.on("data", (chunk: Buffer) => chunks.push(chunk));
+    pdf.on("end", () => resolve(Buffer.concat(chunks)));
+    pdf.on("error", reject);
+  });
+  for (const product of products) {
+    const value = String(product.barcode || product.productCode || "");
+    if (!value) continue;
+    const image = await bwipjs.toBuffer({ bcid: "code128", text: value, scale: 2, height: 12, includetext: true });
+    pdf.image(image, { fit: [220, 80], align: "center" });
+    pdf.fontSize(10).text(product.productName, { align: "center" });
+    pdf.moveDown(1.5);
+  }
+  pdf.end();
+  const buffer = await finished;
+  res.status(200).type("application/pdf")
+    .set("Content-Disposition", 'attachment; filename="product-barcode-labels.pdf"').send(buffer);
+});
+
 router.get("/products/:id", requireRole("administrator", "manager", "storekeeper", "sales_cashier"), async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const [p] = await db.select().from(productsTable).where(eq(productsTable.id, id));
@@ -169,7 +290,10 @@ router.patch("/products/:id", requireRole("administrator", "manager", "storekeep
   if (targetStock !== undefined && (!Number.isFinite(targetStock) || targetStock < 0)) { res.status(400).json({ error: "Stock quantity must be a non-negative number" }); return; }
   if (minimumStock !== undefined && (!Number.isFinite(minimumStock) || minimumStock < 0)) { res.status(400).json({ error: "Minimum stock must be a non-negative number" }); return; }
 
-  const stockChangeRequested = targetStock !== undefined || minimumStock !== undefined;\n  const scope = getBranchScope(req);\n  if (stockChangeRequested && scope.isSuper && scope.mode === "all") { res.status(400).json({ error: "Select a single branch before changing stock." }); return; }\n  const branchId = stockChangeRequested ? await resolveWriteBranchId(req) : null;
+  const stockChangeRequested = targetStock !== undefined || minimumStock !== undefined;
+  const scope = getBranchScope(req);
+  if (stockChangeRequested && scope.isSuper && scope.mode === "all") { res.status(400).json({ error: "Select a single branch before changing stock." }); return; }
+  const branchId = stockChangeRequested ? await resolveWriteBranchId(req) : null;
   const reason = String(adjustment_reason ?? "").trim();
   const result = await db.transaction(async (tx) => {
     const [p] = Object.keys(updateData).length
@@ -197,8 +321,11 @@ router.patch("/products/:id", requireRole("administrator", "manager", "storekeep
     }
     return { product: p, stock };
   });
-  const stockRow = result.stock ?? await getBranchStockRow(await resolveWriteBranchId(req), id);
-  const stock = { current: Number(stockRow?.currentStock ?? result.stock?.current ?? 0), min: Number(stockRow?.minStock ?? result.stock?.min ?? result.product.minStock) };
+  const persistedStock = result.stock ? null : await getBranchStockRow(await resolveWriteBranchId(req), id);
+  const stock = result.stock ?? {
+    current: Number(persistedStock?.currentStock ?? 0),
+    min: Number(persistedStock?.minStock ?? result.product.minStock),
+  };
   const afterSnap = formatProduct(result.product, undefined, undefined, undefined, stock);
   const beforeSnap = formatProduct(before);
   await logAudit(req, {

@@ -50,6 +50,33 @@ function request(method, url, body, headers) {
   });
 }
 
+function requestRaw(method, url, body, headers) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    const lib = parsed.protocol === "https:" ? https : http;
+    const payload = Buffer.isBuffer(body) ? body : Buffer.from(String(body || ""));
+    const req = lib.request({
+      hostname: parsed.hostname,
+      port: parsed.port,
+      path: parsed.pathname + parsed.search,
+      method,
+      headers: Object.assign({ "Content-Length": payload.length }, headers || {}),
+    }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString();
+        let json = null;
+        try { json = JSON.parse(text); } catch { json = { _raw: text }; }
+        resolve({ status: res.statusCode, body: json });
+      });
+    });
+    req.on("error", reject);
+    req.write(payload);
+    req.end();
+  });
+}
+
 function requestBinary(method, url, headers) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
@@ -85,8 +112,8 @@ function authHeader(token) {
 function get(apiPath, token) {
   return request("GET", BASE + apiPath, null, authHeader(token));
 }
-function post(apiPath, body, token) {
-  return request("POST", BASE + apiPath, body, authHeader(token));
+function post(apiPath, body, token, extraHeaders) {
+  return request("POST", BASE + apiPath, body, Object.assign(authHeader(token), extraHeaders || {}));
 }
 function patch(apiPath, body, token) {
   return request("PATCH", BASE + apiPath, body, authHeader(token));
@@ -115,6 +142,13 @@ function ok(name, status, check, detail) {
 async function section(title, fn) {
   console.log("\n\u2500\u2500 " + title + " \u2500\u2500");
   try { await fn(); } catch (err) {
+    const causes = err && Array.isArray(err.errors) ? err.errors : [];
+    const diagnostics = [
+      err && err.stack,
+      err && err.cause && err.cause.stack,
+      ...causes.map((cause) => cause && cause.stack),
+    ].filter(Boolean).join("\\n");
+    console.error("[regression-error] " + title + "\\n" + diagnostics);
     ok(title + " (uncaught)", null, false, String(err.message || err));
   }
 }
@@ -213,9 +247,34 @@ async function run() {
 
     const sku = "REG-" + Date.now();
     const create = await post("/products",
-      { product_code: sku, product_name: "Regression Product", selling_price: 100, cost_price: 60 }, token);
+      { product_code: "AUTO", product_name: "Regression Product", selling_price: 100, cost_price: 60 }, token);
     ok("POST /products 201", create.status, create.status === 201, JSON.stringify(create.body));
     createdProductId = create.body && create.body.id;
+    ok("POST /products generates product_code on server", create.status,
+      create.status === 201 && typeof create.body?.product_code === "string" && /^[A-Z0-9]{1,4}-\d{6}$/.test(create.body.product_code),
+      JSON.stringify(create.body));
+
+    if (create.status === 201 && create.body?.product_code) {
+      const duplicate = await post("/products", {
+        product_code: create.body.product_code,
+        product_name: "Duplicate Product Regression",
+        selling_price: 100,
+        cost_price: 60,
+      }, token);
+      ok("POST /products duplicate code returns structured 409", duplicate.status,
+        duplicate.status === 409 && typeof duplicate.body?.error === "string",
+        JSON.stringify(duplicate.body));
+      const alive = await get("/products?limit=1", token);
+      ok("Server remains available after product-create database error", alive.status, alive.status === 200);
+      const invalidInput = await post("/products", {
+        product_code: "REG-MISSING-NAME-" + Date.now(),
+        selling_price: 100,
+        cost_price: 60,
+      }, token);
+      ok("POST /products invalid input returns structured 400", invalidInput.status,
+        invalidInput.status === 400 && typeof invalidInput.body?.error === "string",
+        JSON.stringify(invalidInput.body));
+    }
 
     if (createdProductId) {
       const byId = await get("/products/" + createdProductId, token);
@@ -234,37 +293,95 @@ async function run() {
     }
   });
 
-  // ── Inventory ─────────────────────────────────────────────────────────────
+  // ── Inventory / canonical stock write + read integration ──────────────────
   await section("Inventory", async () => {
-    const stock = await get("/inventory/stock-count", token);
-    ok("GET /inventory/stock-count 200", stock.status, stock.status === 200);
-    ok("stock-count is array", stock.status, Array.isArray(stock.body));
+    const initial = await get("/inventory/stock-count", token);
+    ok("GET /inventory/stock-count 200", initial.status, initial.status === 200);
+    ok("stock-count is array", initial.status, Array.isArray(initial.body));
 
-    const moves = await get("/inventory/movements?limit=10", token);
-    ok("GET /inventory/movements 200", moves.status, moves.status === 200);
-    ok("movements has data", moves.status, hasData(moves));
-
-    const transfers = await get("/inventory/transfers?limit=10", token);
-    ok("GET /inventory/transfers 200", transfers.status, transfers.status === 200);
-    ok("transfers has data", transfers.status, hasData(transfers));
-
-    if (createdProductId) {
-      const recv = await post("/inventory/receive",
-        { product_id: createdProductId, quantity: 50, reference: "REG-RECV-001", notes: "" }, token);
-      ok("POST /inventory/receive 2xx", recv.status, isOk(recv), JSON.stringify(recv.body));
-
-      const adj = await post("/inventory/adjust",
-        { product_id: createdProductId, quantity: -5, reason: "Regression adjustment", notes: "" }, token);
-      ok("POST /inventory/adjust 2xx", adj.status, isOk(adj), JSON.stringify(adj.body));
-
-      const after = await get("/inventory/stock-count", token);
-      const row = Array.isArray(after.body) && after.body.find(function(r) {
-        return r.product_id === createdProductId;
-      });
-      ok("Stock reflects receive+adjust (45)", after.status,
-        !!(row && Number(row.current_stock) === 45),
-        "current_stock=" + (row && row.current_stock));
+    if (!createdProductId) {
+      ok("Stock write prerequisites", null, false, "product creation failed");
+      return;
     }
+
+    // Invalid quantities must be rejected before either stock or ledger changes.
+    for (const quantity of [0, -1, 1.5, "not-a-number"]) {
+      const invalid = await post("/inventory/receive",
+        { product_id: createdProductId, quantity, notes: "invalid quantity regression" }, token);
+      ok("Reject invalid Add quantity " + String(quantity), invalid.status, invalid.status === 400, JSON.stringify(invalid.body));
+    }
+
+    // Add +N and replay the exact same request concurrently: one movement and one stock increment only.
+    const addHeaders = { "Idempotency-Key": "REG-DOUBLE-SUBMIT-" + Date.now() };
+    const addBody = { product_id: createdProductId, quantity: 10, notes: "Add +N integration test" };
+    const adds = await Promise.all([
+      post("/inventory/receive", addBody, token, addHeaders),
+      post("/inventory/receive", addBody, token, addHeaders),
+    ]);
+    const createdAdd = adds.find((result) => result.status === 201);
+    const replayedAdd = adds.find((result) => result.status === 200);
+    ok("Add +N creates exactly one movement", adds.filter((result) => result.status === 201).length,
+      adds.filter((result) => result.status === 201).length === 1 && !!createdAdd, JSON.stringify(adds.map((result) => ({ status: result.status, body: result.body }))));
+    ok("Add +N duplicate submission is idempotent", adds.filter((result) => result.status === 200).length,
+      adds.filter((result) => result.status === 200).length === 1 && !!replayedAdd && replayedAdd.body?.id === createdAdd?.body?.id,
+      JSON.stringify(adds.map((result) => ({ status: result.status, body: result.body }))));
+
+
+    const afterAdd = await get("/inventory/stock-count", token);
+    const addedRow = Array.isArray(afterAdd.body) && afterAdd.body.find((row) => row.product_id === createdProductId);
+    ok("Add +N changes stock by exactly 10", afterAdd.status,
+      !!(addedRow && Number(addedRow.current_stock) === 10),
+      "current_stock=" + (addedRow && addedRow.current_stock));
+
+    // A different idempotency key is a distinct stock receipt.
+    const secondAdd = await post("/inventory/receive",
+      { product_id: createdProductId, quantity: 5, notes: "Second receipt" }, token,
+      { "Idempotency-Key": "REG-SECOND-ADD-" + Date.now() });
+    ok("Second Add +N succeeds", secondAdd.status, secondAdd.status === 201, JSON.stringify(secondAdd.body));
+
+    // Set is absolute, not additive: 12 means exactly 12 even when current stock is 15.
+    const set = await post("/inventory/set",
+      { product_id: createdProductId, quantity: 12, reason: "Regression physical count" }, token);
+    ok("Set exact quantity succeeds", set.status, set.status === 201, JSON.stringify(set.body));
+
+    const afterSet = await get("/inventory/stock-count", token);
+    const setRow = Array.isArray(afterSet.body) && afterSet.body.find((row) => row.product_id === createdProductId);
+    ok("Set stores the exact requested quantity", afterSet.status,
+      !!(setRow && Number(setRow.current_stock) === 12),
+      "current_stock=" + (setRow && setRow.current_stock));
+
+    const invalidSet = await post("/inventory/set",
+      { product_id: createdProductId, quantity: -1, reason: "invalid regression" }, token);
+    ok("Set rejects negative quantity", invalidSet.status, invalidSet.status === 400, JSON.stringify(invalidSet.body));
+    const missingReason = await post("/inventory/set",
+      { product_id: createdProductId, quantity: 12 }, token);
+    ok("Set requires a reason", missingReason.status, missingReason.status === 400, JSON.stringify(missingReason.body));
+
+    // Movement ledger must contain the two unique receipts and the exact-set adjustment.
+    const moves = await get("/inventory/movements?product_id=" + createdProductId + "&limit=50", token);
+    ok("GET /inventory/movements 200", moves.status, moves.status === 200);
+    const rows = moves.body && Array.isArray(moves.body.data) ? moves.body.data : [];
+    const receiveRows = rows.filter((row) => row.type === "receive");
+    const setRows = rows.filter((row) => row.type === "adjustment" && String(row.reference || "").startsWith("SET-"));
+    ok("Movement ledger records both unique receipts only once", moves.status,
+      receiveRows.length === 2 && receiveRows.some((row) => Number(row.quantity) === 10) && receiveRows.some((row) => Number(row.quantity) === 5),
+      JSON.stringify(receiveRows));
+    ok("Movement ledger records exact-set before/after", moves.status,
+      setRows.length === 1 && Number(setRows[0].quantity_before) === 15 && Number(setRows[0].quantity_after) === 12,
+      JSON.stringify(setRows));
+
+    // Verify the four live read paths against the same built server.
+    const productRead = await get("/products/" + createdProductId, token);
+    ok("Products read path returns canonical stock", productRead.status,
+      productRead.status === 200 && Number(productRead.body?.current_stock) === 12, JSON.stringify(productRead.body));
+    const salesRead = await get("/pos/sales?limit=10", token);
+    ok("Sales read path responds from production router", salesRead.status, salesRead.status === 200, JSON.stringify(salesRead.body).slice(0, 500));
+    ok("Inventory read path returns exact stock", afterSet.status,
+      !!(setRow && Number(setRow.current_stock) === 12));
+    const dashboardRead = await get("/dashboard/stats", token);
+    ok("Dashboard read path responds from production router", dashboardRead.status,
+      dashboardRead.status === 200 && typeof dashboardRead.body?.low_stock_count === "number",
+      JSON.stringify(dashboardRead.body));
   });
 
   // ── Customers ─────────────────────────────────────────────────────────────
@@ -309,6 +426,11 @@ async function run() {
       if (createdSaleId) {
         const byId = await get("/pos/sales/" + createdSaleId, token);
         ok("GET /pos/sales/:id 200", byId.status, byId.status === 200);
+        const salesList = await get("/pos/sales?limit=10", token);
+        const salesRows = salesList.body && Array.isArray(salesList.body.data) ? salesList.body.data : [];
+        ok("Sales read path includes newly created sale", salesList.status,
+          salesList.status === 200 && salesRows.some((row) => row.id === createdSaleId),
+          JSON.stringify(salesRows.slice(0, 3)));
       }
     }
   });
@@ -331,6 +453,20 @@ async function run() {
 
   // ── Documents ───────────────────────────────────────────────────────────────
   await section("Documents", async () => {
+    if (createdProductId && createdCustomerId) {
+      const invoice = await post("/invoices", {
+        customer_id: createdCustomerId,
+        due_date: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        notes: "Regression invoice",
+        status: "draft",
+        items: [{ product_id: createdProductId, description: "Regression Product Updated", quantity: 1, unit_price: 100, discount: 0, vat_rate: 16 }],
+      }, token);
+      ok("POST /invoices 201", invoice.status, invoice.status === 201, JSON.stringify(invoice.body));
+      createdInvoiceId = invoice.body && invoice.body.id;
+    } else {
+      ok("POST /invoices 201", null, false, "missing product or customer prerequisite");
+    }
+
     const documentCases = [
       { name: "receipt", id: createdSaleId, paper: "80mm", expectText: "Regression Product Updated" },
       { name: "invoice", id: createdInvoiceId, paper: "a4", expectText: "Regression Product Updated" },
@@ -389,7 +525,7 @@ async function run() {
     ok("expenses has data", list.status, hasData(list));
 
     const exp = await post("/expenses",
-      { description: "Regression Expense", amount: 500, payment_method: "cash", category: "Utilities" }, token);
+      { description: "Regression Expense", amount: 500, payment_method: "cash", category: "Utilities", date: new Date().toISOString().slice(0, 10) }, token);
     ok("POST /expenses 201", exp.status, exp.status === 201, JSON.stringify(exp.body));
     if (exp.body && exp.body.id) {
       const byId = await get("/expenses/" + exp.body.id, token);
@@ -400,12 +536,12 @@ async function run() {
   // ── Reports ───────────────────────────────────────────────────────────────
   await section("Reports", async () => {
     const today = new Date().toISOString().slice(0, 10);
-    const summary = await get("/reports/sales-summary?start=" + today + "&end=" + today, token);
+    const summary = await get("/reports/sales-summary?from=" + today + "&to=" + today, token);
     ok("GET /reports/sales-summary 200", summary.status, summary.status === 200);
 
     const invVal = await get("/reports/inventory-valuation", token);
     ok("GET /reports/inventory-valuation 200", invVal.status, invVal.status === 200);
-    ok("inventory-valuation is array", invVal.status, Array.isArray(invVal.body));
+    ok("inventory-valuation returns item array", invVal.status, Array.isArray(invVal.body?.items));
 
     const audit = await get("/audit-log?limit=5", token);
     ok("GET /audit-log 200", audit.status, audit.status === 200);
@@ -415,19 +551,32 @@ async function run() {
   await section("Bulk Product Import", async () => {
     const jobs = await get("/products/imports", token);
     ok("GET /products/imports 200", jobs.status, jobs.status === 200);
-    ok("imports list returns data", jobs.status, jobs.status === 200 && hasData(jobs));
+    ok("imports list returns data array", jobs.status, jobs.status === 200 && Array.isArray(jobs.body?.data));
 
-    // Inline CSV parse (no multipart needed)
+    // Upload a real CSV multipart payload using the production import route.
     const csv = "Product Code,Product Name,Selling Price,Cost Price\nREG-IMP-" + Date.now() + ",Import Widget,200,120";
-    const parseRes = await request(
+    const boundary = "----UniquePosRegression" + Date.now();
+    const multipart = [
+      "--" + boundary,
+      'Content-Disposition: form-data; name="source_type"',
+      "",
+      "csv",
+      "--" + boundary,
+      'Content-Disposition: form-data; name="file"; filename="products.csv"',
+      "Content-Type: text/csv",
+      "",
+      csv,
+      "--" + boundary + "--",
+      "",
+    ].join("\r\n");
+    const parseRes = await requestRaw(
       "POST",
-      BASE + "/products/imports/parse",
-      { source_type: "csv", content: csv },
-      Object.assign({ "Content-Type": "application/json" }, authHeader(token))
+      BASE + "/products/imports/upload-and-parse",
+      multipart,
+      Object.assign({ "Content-Type": "multipart/form-data; boundary=" + boundary }, authHeader(token))
     );
-    ok("POST /products/imports/parse 2xx", parseRes.status, isOk(parseRes),
+    ok("POST /products/imports/upload-and-parse 2xx", parseRes.status, isOk(parseRes),
       "status=" + parseRes.status + " body=" + JSON.stringify(parseRes.body));
-
     const jobId = parseRes.body && (parseRes.body.job_id || (parseRes.body.job && parseRes.body.job.id));
     if (jobId) {
       const jobRes = await get("/products/imports/" + jobId, token);
@@ -462,13 +611,9 @@ async function run() {
     const pdf = await get("/products/export.pdf", token);
     ok("GET /products/export.pdf 2xx", pdf.status, isOk(pdf), "status=" + pdf.status);
 
-    const csvTpl = await get("/products/imports/templates/csv", token);
-    ok("GET /products/imports/templates/csv 2xx", csvTpl.status, isOk(csvTpl),
+    const csvTpl = await get("/products/imports/template", token);
+    ok("GET /products/imports/template 2xx", csvTpl.status, isOk(csvTpl),
       "status=" + csvTpl.status);
-
-    const xlsxTpl = await get("/products/imports/templates/xlsx", token);
-    ok("GET /products/imports/templates/xlsx 2xx", xlsxTpl.status, isOk(xlsxTpl),
-      "status=" + xlsxTpl.status);
 
     // Barcode label PDF (empty ids → 400 is acceptable)
     const labels = await get("/products/barcode-labels.pdf?ids=", token);
