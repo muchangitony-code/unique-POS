@@ -18,7 +18,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./
-RUN npm install
+# NODE_ENV=production is set for runtime, but the build compiles the DB workspace
+# and server TypeScript. Explicitly include devDependencies for compilation;
+# prune them only after the complete production bundle has been built.
+RUN npm install --include=dev
 
 COPY . .
 RUN npm run build && npm prune --omit=dev
