@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   useGetInventoryMovements,
   useGetStockCount,
@@ -82,12 +82,16 @@ export default function Inventory() {
       })),
       defaultValues: { product_id: selectedReceiveProductId, quantity: 1, reference: '', notes: '' }
     });
-    
+
+    useEffect(() => {
+      form.reset({ product_id: selectedReceiveProductId, quantity: 1, reference: '', notes: '' });
+    }, [selectedReceiveProductId, form]);
+
     return (
       <Form {...form}>
         <form onSubmit={form.handleSubmit(d => receiveStock.mutate({ 
           data: { product_id: parseInt(d.product_id), quantity: d.quantity, reference: d.reference, notes: d.notes }
-        }, { onSuccess: () => { handleSuccess("Stock received"); form.reset(); } }))} className="space-y-4 max-w-md">
+        }, { onSuccess: () => { handleSuccess("Stock received"); form.reset({ product_id: selectedReceiveProductId, quantity: 1, reference: '', notes: '' }); } }))} className="space-y-4 max-w-md">
           <FormField control={form.control} name="product_id" render={({ field }) => (
             <FormItem>
               <FormLabel>Product</FormLabel>
