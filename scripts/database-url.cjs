@@ -60,7 +60,7 @@ function railwaySsl(databaseUrl) {
   } catch {
     throw new Error("DATABASE_URL is not a valid URL");
   }
-  const isLocal = /^(localhost|127\\.0\\.0\\.1|::1)$/.test(host);
+  const isLocal = /^(localhost|127\.0\.0\.1|::1)$/.test(host);
   const isRailwayPrivate = host.endsWith(".railway.internal");
   // Railway private-network Postgres endpoints do not accept TLS. Match the
   // application's PGSSL default (off) for internal traffic; retain TLS for
