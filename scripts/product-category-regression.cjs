@@ -94,7 +94,8 @@ const identifierMigrationRunner = fs.readFileSync(path.join(__dirname, "apply-pr
 for (const required of ["0033_canonical_product_identifier_sequence.sql", "BEGIN", "COMMIT", "to_regclass('public.inventory_product_identifier_seq')", "no product rows were modified"]) {
   if (!identifierMigrationRunner.includes(required)) failures.push("Product identifier migration runner missing safety assertion: " + required);
 }
-if (/DROP\\s+SEQUENCE|DROP\\s+TABLE|TRUNCATE|DELETE\\s+FROM/i.test(identifierMigrationRunner)) failures.push("Product identifier migration runner contains destructive SQL.");
+const identifierMigrationSql = fs.readFileSync(path.join(__dirname, "..", "migrations", "0033_canonical_product_identifier_sequence.sql"), "utf8");
+if (/DROP\s+SEQUENCE|DROP\s+TABLE|TRUNCATE|DELETE\s+FROM/i.test(identifierMigrationSql)) failures.push("Product identifier migration contains destructive SQL.");
 
 if (failures.length) {
   console.error("Product category regression checks FAILED:");
