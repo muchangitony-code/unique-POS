@@ -3647,18 +3647,13 @@
   function applyDetectedProductCategory() {
     const suggestion = state.productWorkspace.editor.categorySuggestion;
     if (!suggestion || !suggestion.detected) return;
-    const select = document.getElementById("productCategorySelect");
-    const categoryNameInput = document.getElementById("productCategoryNameInput");
-    if (select && suggestion.category_id && Array.from(select.options).some(function (option) { return String(option.value) === String(suggestion.category_id); })) {
-      select.value = String(suggestion.category_id);
-      if (categoryNameInput) categoryNameInput.value = "";
+    const categoryInput = document.getElementById("productCategoryInput");
+    if (categoryInput) {
+      const selected = (normalizeList((state.cache.products || {}).categories)).find(function (item) {
+        return suggestion.category_id && String(item.id) === String(suggestion.category_id);
+      });
+      categoryInput.value = firstText(suggestion.category_name, selected && selected.name, "");
       showToast("Suggested category applied.", "success");
-      return;
-    }
-    if (categoryNameInput) {
-      categoryNameInput.value = firstText(suggestion.category_name, "");
-      if (select) select.value = "";
-      showToast("Category suggestion saved. It will be created on save if needed.", "success");
     }
   }
 
@@ -3693,10 +3688,8 @@
       const latestCategories = await apiJson('/api/categories').catch(function () { return []; });
       if (!state.cache.products) state.cache.products = {};
       state.cache.products.categories = normalizeList(latestCategories);
-      const select = document.getElementById('productCategorySelect');
-      if (select) select.value = String(category.id);
-      const categoryNameInput = document.getElementById("productCategoryNameInput");
-      if (categoryNameInput) categoryNameInput.value = "";
+      const categoryInput = document.getElementById('productCategoryInput');
+      if (categoryInput) categoryInput.value = firstText(category.name, String(name).trim());
       showToast('Category created.', 'success');
     } catch (error) {
       showToast(error.message || 'Unable to create category.', 'error');
