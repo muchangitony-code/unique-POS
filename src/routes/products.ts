@@ -66,8 +66,9 @@ router.get("/products", requireRole("administrator", "manager", "storekeeper", "
 
 router.post("/products", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
   try {
-  const { product_code, barcode, product_name, description, category_id, brand_id, supplier_id, cost_price, selling_price, vat_rate, current_stock, min_stock, image_url, unit } = req.body;
+  const { product_code, barcode, product_name, description, category_id, category_name, category, brand_id, supplier_id, cost_price, selling_price, vat_rate, current_stock, min_stock, image_url, unit } = req.body;
   if (!String(product_name ?? "").trim()) { res.status(400).json({ error: "Product name is required" }); return; }
+  const requestedCategoryName = String(category_name ?? category ?? "").trim();
   const openingStock = Number(current_stock ?? 0);
   const minimumStock = Number(min_stock ?? 0);
   const costPrice = Number(cost_price ?? 0);
@@ -76,14 +77,29 @@ router.post("/products", requireRole("administrator", "manager", "storekeeper"),
   if (![openingStock, minimumStock, costPrice, sellingPrice, vatRate].every(Number.isFinite) || openingStock < 0 || minimumStock < 0 || costPrice < 0 || sellingPrice < 0 || vatRate < 0) {
     res.status(400).json({ error: "Stock, prices and tax rate must be valid non-negative numbers" }); return;
   }
-  const [category] = category_id ? await db.select({ name: categoriesTable.name }).from(categoriesTable).where(eq(categoriesTable.id, Number(category_id))) : [];
+  const [selectedCategory] = category_id ? await db.select({ id: categoriesTable.id, name: categoriesTable.name }).from(categoriesTable).where(eq(categoriesTable.id, Number(category_id))) : [];
+  if (category_id && !selectedCategory) { res.status(400).json({ error: "Invalid category reference" }); return; }
   const requestedCode = typeof product_code === "string" ? product_code.trim() : "";
-  const finalProductCode = (!requestedCode || requestedCode.toUpperCase() === "AUTO") ? await generateProductCode(category?.name) : requestedCode;
+  const finalProductCode = (!requestedCode || requestedCode.toUpperCase() === "AUTO") ? await generateProductCode(selectedCategory?.name || requestedCategoryName) : requestedCode;
   const branchId = await resolveWriteBranchId(req);
+  let resolvedCategoryName = selectedCategory?.name || requestedCategoryName || null;
   const p = await db.transaction(async (tx) => {
+    let resolvedCategoryId = selectedCategory?.id ?? null;
+    if (!resolvedCategoryId && requestedCategoryName) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${requestedCategoryName.toLowerCase()}))`);
+      const [existingCategory] = await tx.select().from(categoriesTable).where(sql`lower(${categoriesTable.name}) = lower(${requestedCategoryName})`).limit(1);
+      if (existingCategory) {
+        resolvedCategoryId = existingCategory.id;
+        resolvedCategoryName = existingCategory.name;
+      } else {
+        const [createdCategory] = await tx.insert(categoriesTable).values({ name: requestedCategoryName }).returning();
+        resolvedCategoryId = createdCategory.id;
+        resolvedCategoryName = createdCategory.name;
+      }
+    }
     const [created] = await tx.insert(productsTable).values({
       productCode: finalProductCode, barcode: barcode || null, productName: String(product_name).trim(), description,
-      categoryId: category_id ? Number(category_id) : null, brandId: brand_id ? Number(brand_id) : null, supplierId: supplier_id ? Number(supplier_id) : null,
+      categoryId: resolvedCategoryId, brandId: brand_id ? Number(brand_id) : null, supplierId: supplier_id ? Number(supplier_id) : null,
       costPrice: String(costPrice), sellingPrice: String(sellingPrice),
       vatRate: String(vatRate), currentStock: openingStock, minStock: minimumStock,
       imageUrl: image_url || null, unit: unit || "pcs",
@@ -98,7 +114,7 @@ router.post("/products", requireRole("administrator", "manager", "storekeeper"),
     return created;
   });
   await logAudit(req, { action: "product.created", entityType: "product", entityId: p.id, description: `Created product "${p.productName}" (${p.productCode})`, metadata: { branch_id: branchId, opening_stock: openingStock } });
-  res.status(201).json(formatProduct(p, category?.name, undefined, undefined, { current: openingStock, min: minimumStock }));
+  res.status(201).json(formatProduct(p, resolvedCategoryName, undefined, undefined, { current: openingStock, min: minimumStock }));
   } catch (error) {
     let databaseCode: string | undefined;
     let cause: unknown = error;
@@ -267,7 +283,7 @@ router.get("/products/:id", requireRole("administrator", "manager", "storekeeper
 
 router.patch("/products/:id", requireRole("administrator", "manager", "storekeeper"), async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const { product_code, barcode, product_name, description, category_id, brand_id, supplier_id, cost_price, selling_price, vat_rate, current_stock, min_stock, image_url, unit, adjustment_reason } = req.body;
+  const { product_code, barcode, product_name, description, category_id, category_name, brand_id, supplier_id, cost_price, selling_price, vat_rate, current_stock, min_stock, image_url, unit, adjustment_reason } = req.body;
   const [before] = await db.select().from(productsTable).where(eq(productsTable.id, id));
   if (!before) { res.status(404).json({ error: "Product not found" }); return; }
 
@@ -296,6 +312,20 @@ router.patch("/products/:id", requireRole("administrator", "manager", "storekeep
   const branchId = stockChangeRequested ? await resolveWriteBranchId(req) : null;
   const reason = String(adjustment_reason ?? "").trim();
   const result = await db.transaction(async (tx) => {
+    if (category_name !== undefined && category_id === undefined) {
+      const requestedName = String(category_name ?? "").trim();
+      if (!requestedName) {
+        updateData.categoryId = null;
+      } else {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${requestedName.toLowerCase()}))`);
+        const [existingCategory] = await tx.select().from(categoriesTable).where(sql`lower(${categoriesTable.name}) = lower(${requestedName})`).limit(1);
+        if (existingCategory) updateData.categoryId = existingCategory.id;
+        else {
+          const [createdCategory] = await tx.insert(categoriesTable).values({ name: requestedName }).returning();
+          updateData.categoryId = createdCategory.id;
+        }
+      }
+    }
     const [p] = Object.keys(updateData).length
       ? await tx.update(productsTable).set(updateData).where(eq(productsTable.id, id)).returning()
       : [before];
@@ -326,7 +356,10 @@ router.patch("/products/:id", requireRole("administrator", "manager", "storekeep
     current: Number(persistedStock?.currentStock ?? 0),
     min: Number(persistedStock?.minStock ?? result.product.minStock),
   };
-  const afterSnap = formatProduct(result.product, undefined, undefined, undefined, stock);
+  const [updatedCategory] = result.product.categoryId
+    ? await db.select({ name: categoriesTable.name }).from(categoriesTable).where(eq(categoriesTable.id, result.product.categoryId))
+    : [];
+  const afterSnap = formatProduct(result.product, updatedCategory?.name, undefined, undefined, stock);
   const beforeSnap = formatProduct(before);
   await logAudit(req, {
     action: "product.updated", entityType: "product", entityId: result.product.id,
