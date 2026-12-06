@@ -13,6 +13,7 @@
     "thermal-agent": "node tools/thermal-print-agent.cjs",
     "db:migrate": "node scripts/deploy-migrations.cjs",
     "db:product-identifiers": "node scripts/apply-product-identifier-sequence.cjs",
+    "db:staging-bootstrap": "node scripts/prepare-staging-migrations.cjs",
     "db:migration-audit": "node scripts/migration-safety.cjs",
     "test:deployment-safety": "node tests/deployment-safety.cjs",
     "build:db": "npm --workspace @workspace/db run build",
