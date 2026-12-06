@@ -49,8 +49,9 @@ for (const required of [
     throw new Error('Product identifier migration is missing collision-safety logic: ' + required);
   }
 }
-if (/DROP\\s+SEQUENCE|TRUNCATE|DELETE\\s+FROM|DROP\\s+TABLE/i.test(productIdentifierMigration)) {
+if (['DROP SEQUENCE', 'TRUNCATE', 'DELETE FROM', 'DROP TABLE'].some((token) => productIdentifierMigration.toUpperCase().includes(token))) {
   throw new Error('Product identifier migration must not delete or reset existing data.');
+}
 }
 
 const scanned = scanMigrations(path.resolve(__dirname, '..', 'migrations'));
