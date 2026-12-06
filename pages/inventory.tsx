@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   useGetInventoryMovements,
   useGetStockCount,
@@ -50,6 +50,8 @@ import {
 
 export default function Inventory() {
   const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState('stock');
+  const [selectedReceiveProductId, setSelectedReceiveProductId] = useState('');
   
   const { data: stockCount, isLoading: stockLoading } = useGetStockCount({});
   const { data: movements, isLoading: movementsLoading } = useGetInventoryMovements({});
@@ -77,14 +79,20 @@ export default function Inventory() {
         quantity: z.coerce.number().min(1),
         reference: z.string().optional(),
         notes: z.string().optional()
-      }))
+      })),
+      defaultValues: { product_id: selectedReceiveProductId, quantity: 1, reference: '', notes: '' }
     });
-    
+
+    const { reset } = form;
+    useEffect(() => {
+      reset({ product_id: selectedReceiveProductId, quantity: 1, reference: '', notes: '' });
+    }, [selectedReceiveProductId, reset]);
+
     return (
       <Form {...form}>
         <form onSubmit={form.handleSubmit(d => receiveStock.mutate({ 
           data: { product_id: parseInt(d.product_id), quantity: d.quantity, reference: d.reference, notes: d.notes }
-        }, { onSuccess: () => { handleSuccess("Stock received"); form.reset(); } }))} className="space-y-4 max-w-md">
+        }, { onSuccess: () => { handleSuccess("Stock received"); form.reset({ product_id: selectedReceiveProductId, quantity: 1, reference: '', notes: '' }); } }))} className="space-y-4 max-w-md">
           <FormField control={form.control} name="product_id" render={({ field }) => (
             <FormItem>
               <FormLabel>Product</FormLabel>
@@ -361,7 +369,7 @@ export default function Inventory() {
     <div className="p-6 h-full flex flex-col">
       <h2 className="text-2xl font-bold tracking-tight mb-6">Inventory Management</h2>
       
-      <Tabs defaultValue="stock" className="flex-1 flex flex-col">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
         <TabsList className="grid w-full grid-cols-5 md:w-auto md:inline-grid">
           <TabsTrigger value="stock">Stock Count</TabsTrigger>
           <TabsTrigger value="movements">Movements</TabsTrigger>
@@ -393,9 +401,25 @@ export default function Inventory() {
                       <td className="px-4 py-3 text-center text-lg font-semibold">{item.current_stock}</td>
                       <td className="px-4 py-3 text-center text-muted-foreground">{item.min_stock}</td>
                       <td className="px-4 py-3">
-                        <Badge variant={item.status === 'out_of_stock' ? 'destructive' : item.status === 'low' ? 'outline' : 'secondary'} className={item.status === 'low' ? 'border-amber-500 text-amber-600 bg-amber-50' : ''}>
-                          {item.status?.replace('_', ' ').toUpperCase()}
-                        </Badge>
+                        {item.status === 'out_of_stock' || item.status === 'low' ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-auto p-0 hover:bg-transparent"
+                            aria-label={`Receive stock for ${item.product_name}, currently ${item.status === 'out_of_stock' ? 'out of stock' : 'low stock'}`}
+                            onClick={() => {
+                              setSelectedReceiveProductId(String(item.product_id));
+                              setActiveTab('receive');
+                            }}
+                          >
+                            <Badge variant={item.status === 'out_of_stock' ? 'destructive' : 'outline'} className={item.status === 'low' ? 'border-amber-500 text-amber-600 bg-amber-50 cursor-pointer' : 'cursor-pointer'}>
+                              {item.status?.replace('_', ' ').toUpperCase()}
+                            </Badge>
+                          </Button>
+                        ) : (
+                          <Badge variant="secondary">{item.status?.replace('_', ' ').toUpperCase()}</Badge>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(item.cost_value || 0)}</td>
                       <td className="px-4 py-3 text-right font-medium">{formatCurrency(item.selling_value || 0)}</td>
