@@ -118,6 +118,9 @@ jobs:
             exit 1
           fi
       - name: Run main-branch regression suite
+        # Main is a diagnostic baseline, not the PR gate. Preserve its full failure output
+        # and uploaded report, but do not fail PR CI for defects already present on main.
+        continue-on-error: true
         run: node scripts/regression-test.cjs
       - name: Probe PR-equivalent document and purchase requests against main
         if: always()
