@@ -52,8 +52,6 @@ for (const required of [
 if (['DROP SEQUENCE', 'TRUNCATE', 'DELETE FROM', 'DROP TABLE'].some((token) => productIdentifierMigration.toUpperCase().includes(token))) {
   throw new Error('Product identifier migration must not delete or reset existing data.');
 }
-}
-
 const scanned = scanMigrations(path.resolve(__dirname, '..', 'migrations'));
 const knownRetired = [
   '0021_replace_canonical_catalog_with_exact_source.sql',
