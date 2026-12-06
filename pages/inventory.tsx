@@ -83,9 +83,10 @@ export default function Inventory() {
       defaultValues: { product_id: selectedReceiveProductId, quantity: 1, reference: '', notes: '' }
     });
 
+    const { reset } = form;
     useEffect(() => {
-      form.reset({ product_id: selectedReceiveProductId, quantity: 1, reference: '', notes: '' });
-    }, [selectedReceiveProductId, form]);
+      reset({ product_id: selectedReceiveProductId, quantity: 1, reference: '', notes: '' });
+    }, [selectedReceiveProductId, reset]);
 
     return (
       <Form {...form}>
