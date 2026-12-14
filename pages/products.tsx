@@ -213,16 +213,40 @@ export default function Products() {
   });
 
   const onSubmit = (data: ProductFormValues) => {
+    const stockChanged = Boolean(editingProduct) && (
+      Number(data.current_stock ?? editingProduct!.current_stock) !== Number(editingProduct!.current_stock) ||
+      Number(data.min_stock ?? editingProduct!.min_stock) !== Number(editingProduct!.min_stock)
+    );
     if (editingProduct && Number(data.current_stock ?? editingProduct.current_stock) !== Number(editingProduct.current_stock) && !String(data.adjustment_reason || '').trim()) {
       toast.error('Enter a reason when correcting the stock quantity.');
       return;
     }
-    const typedCategory = String(payload.category_name || '').trim();
+
+    // Keep SKU immutable during edits. New products continue to use server-side AUTO generation.
+    const payload: Record<string, unknown> = {
+      ...data,
+      product_code: editingProduct ? editingProduct.product_code : 'AUTO',
+    };
+    const typedCategory = String(data.category_name || '').trim();
     if (typedCategory) {
       payload.category_name = typedCategory;
       payload.category_id = undefined;
     } else {
       payload.category_name = undefined;
+    }
+
+    // Do not send unchanged stock fields. In All Branches view the API correctly
+    // requires a concrete branch for stock adjustments; ordinary profile edits
+    // must not be mistaken for stock adjustments just because the form is prefilled.
+    if (editingProduct) {
+      if (!stockChanged) {
+        delete payload.current_stock;
+        delete payload.min_stock;
+        delete payload.adjustment_reason;
+      } else {
+        if (Number(data.current_stock ?? editingProduct.current_stock) === Number(editingProduct.current_stock)) delete payload.current_stock;
+        if (Number(data.min_stock ?? editingProduct.min_stock) === Number(editingProduct.min_stock)) delete payload.min_stock;
+      }
     }
     if (editingProduct) {
       updateProduct.mutate(
