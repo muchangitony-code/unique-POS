@@ -1,11 +1,7 @@
 /**
  * Storage routes (local-disk variant) — standalone deployment overlay.
  *
- * Drop-in replacement for `routes/storage.ts`, swapped in ONLY by the standalone
- * build (see scripts/build-standalone.mjs). Identical to the original except it
- * adds a `PUT /storage/upload/:id` endpoint that receives the raw file bytes and
- * writes them to local disk — the local-hosting equivalent of a presigned upload
- * to object storage.
+ * Drop-in replacement for routes/storage.ts in the standalone build.
  */
 import { Readable } from "stream";
 import express, { Router, type IRouter, type Request, type Response } from "express";
@@ -20,13 +16,6 @@ import {
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
 
-/**
- * POST /storage/uploads/request-url
- *
- * Request an upload target for a branding image (logo / stamp / signature). The
- * client sends JSON metadata — NOT the file — then PUTs the file bytes to the
- * returned URL. Restricted to super administrators.
- */
 router.post(
   "/storage/uploads/request-url",
   requireSuperAdmin,
@@ -51,14 +40,6 @@ router.post(
   },
 );
 
-/**
- * PUT /storage/upload/:id
- *
- * Receive the raw bytes of a branding image and store them on local disk. This
- * route is public (declared in PUBLIC_PATHS): it is guarded by the unguessable
- * random UUID minted by the authenticated request-url call above, and the id is
- * sanitized before use so nothing can be written outside the uploads folder.
- */
 router.put(
   "/storage/upload/:id",
   express.raw({ type: () => true, limit: "6mb" }),
@@ -87,15 +68,12 @@ router.put(
 );
 
 /**
- * GET /storage/objects/*
- *
- * Serve uploaded branding assets. Public (login page / print windows need them).
- * Reads are locked to the `uploads/` prefix — the only place branding uploads
- * live — and reject any path traversal.
+ * Express 4 (the version used by this app) does not support Express 5's named
+ * wildcard syntax ("*path"). Use a regular-expression route and params[0] so
+ * nested object paths are matched consistently on Express 4 and 5.
  */
-router.get("/storage/objects/*path", async (req: Request, res: Response): Promise<void> => {
-  const raw = (req.params as Record<string, string | string[]>).path;
-  const objectId = Array.isArray(raw) ? raw.join("/") : raw;
+router.get(/^\/storage\/objects\/(.+)$/, async (req: Request, res: Response): Promise<void> => {
+  const objectId = String((req.params as Record<string, string>)[0] || "");
   if (!objectId.startsWith("uploads/") || objectId.includes("..")) {
     res.status(404).json({ error: "File not found" });
     return;
