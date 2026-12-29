@@ -76,7 +76,8 @@ router.put(
         res.status(400).json({ error: "Empty upload" });
         return;
       }
-      await saveUploadObject(objectId, body);
+      const contentType = String(req.headers["content-type"] || "");
+      await saveUploadObject(objectId, body, contentType);
       res.status(200).json({ ok: true });
     } catch (error) {
       req.log?.error?.({ err: error }, "Error saving uploaded object");
