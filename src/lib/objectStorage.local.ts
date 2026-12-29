@@ -48,6 +48,24 @@ async function readStoredContentType(absPath: string): Promise<string | null> {
   }
 }
 
+async function detectImageContentType(absPath: string): Promise<string | null> {
+  const handle = await fsp.open(absPath, "r");
+  try {
+    const header = Buffer.alloc(512);
+    const { bytesRead } = await handle.read(header, 0, header.length, 0);
+    const data = header.subarray(0, bytesRead);
+    if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "image/png";
+    if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return "image/jpeg";
+    if (data.length >= 6 && ["GIF87a", "GIF89a"].includes(data.subarray(0, 6).toString("ascii"))) return "image/gif";
+    if (data.length >= 12 && data.subarray(0, 4).toString("ascii") === "RIFF" && data.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
+    const text = data.toString("utf8").replace(/^\\uFEFF/, "").trimStart();
+    if (/<svg(?:\\s|>)/i.test(text) || (/^<\\?xml[^>]*>\\s*/i.test(text) && /<svg(?:\\s|>)/i.test(text))) return "image/svg+xml";
+    return null;
+  } finally {
+    await handle.close();
+  }
+}
+
 export class ObjectNotFoundError extends Error {
   constructor() { super("Object not found"); this.name = "ObjectNotFoundError"; Object.setPrototypeOf(this, ObjectNotFoundError.prototype); }
 }
@@ -85,7 +103,8 @@ export class ObjectStorageService {
     if (!fs.existsSync(abs)) throw new ObjectNotFoundError();
     const storedType = await readStoredContentType(abs);
     const inferredType = CONTENT_TYPES[path.extname(abs).toLowerCase()];
-    return new LocalFile(abs, storedType ?? inferredType ?? "application/octet-stream");
+    const detectedType = storedType || inferredType ? null : await detectImageContentType(abs);
+    return new LocalFile(abs, storedType ?? inferredType ?? detectedType ?? "application/octet-stream");
   }
 
   async downloadObject(file: LocalFile, cacheTtlSec = 3600): Promise<Response> {
