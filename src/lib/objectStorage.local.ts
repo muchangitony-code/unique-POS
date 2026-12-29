@@ -34,6 +34,19 @@ const CONTENT_TYPES: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
 };
+const ALLOWED_IMAGE_TYPES = new Set(Object.values(CONTENT_TYPES));
+
+async function readStoredContentType(absPath: string): Promise<string | null> {
+  try {
+    const raw = await fsp.readFile(`${absPath}.meta.json`, "utf8");
+    const parsed = JSON.parse(raw) as { contentType?: unknown };
+    return typeof parsed.contentType === "string" && ALLOWED_IMAGE_TYPES.has(parsed.contentType)
+      ? parsed.contentType
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export class ObjectNotFoundError extends Error {
   constructor() { super("Object not found"); this.name = "ObjectNotFoundError"; Object.setPrototypeOf(this, ObjectNotFoundError.prototype); }
@@ -70,7 +83,9 @@ export class ObjectStorageService {
     if (!rel || rel.includes("..")) throw new ObjectNotFoundError();
     const abs = path.join(STORAGE_ROOT, rel);
     if (!fs.existsSync(abs)) throw new ObjectNotFoundError();
-    return new LocalFile(abs, CONTENT_TYPES[path.extname(abs).toLowerCase()] ?? "application/octet-stream");
+    const storedType = await readStoredContentType(abs);
+    const inferredType = CONTENT_TYPES[path.extname(abs).toLowerCase()];
+    return new LocalFile(abs, storedType ?? inferredType ?? "application/octet-stream");
   }
 
   async downloadObject(file: LocalFile, cacheTtlSec = 3600): Promise<Response> {
@@ -84,10 +99,20 @@ export class ObjectStorageService {
   }
 }
 
-export async function saveUploadObject(objectId: string, data: Buffer): Promise<string> {
+export async function saveUploadObject(
+  objectId: string,
+  data: Buffer,
+  contentType = "application/octet-stream",
+): Promise<string> {
   const safe = objectId.replace(/[^A-Za-z0-9._-]/g, "");
   if (!safe) throw new Error("Invalid object id");
+  if (!ALLOWED_IMAGE_TYPES.has(contentType)) throw new Error("Unsupported image content type");
   await fsp.mkdir(uploadsDir(), { recursive: true });
-  await fsp.writeFile(path.join(uploadsDir(), safe), data);
+  const abs = path.join(uploadsDir(), safe);
+  await fsp.writeFile(abs, data);
+  // Upload ids are extensionless UUIDs. Persist the MIME type alongside the
+  // bytes so GET /objects/... serves image/png, image/jpeg, etc. rather than
+  // application/octet-stream (which prevents reliable <img> rendering).
+  await fsp.writeFile(`${abs}.meta.json`, JSON.stringify({ contentType }), "utf8");
   return `/objects/uploads/${safe}`;
 }
